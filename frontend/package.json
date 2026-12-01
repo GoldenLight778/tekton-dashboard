@@ -39,6 +39,7 @@
     "@tektoncd/dashboard-utils": "*",
     "@uiw/react-codemirror": "^4.25.12",
     "git-url-parse": "^16.1.0",
+    "prod": "^1.0.1",
     "prop-types": "^15.7.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
