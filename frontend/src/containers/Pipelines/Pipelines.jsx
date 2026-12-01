@@ -18,6 +18,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   Add as AddIcon,
   TrashCan as DeleteIcon,
+  Edit as EditIcon,
   Renew as RenewIcon,
   Rocket as RocketIcon,
   PlayOutline as RunIcon,
@@ -52,6 +53,7 @@ import {
   createPipelineRunRaw,
   createTektonPipeline,
   deletePipeline,
+  updateTektonPipeline,
   useIsReadOnly,
   usePipelines,
   useSelectedNamespace,
@@ -65,7 +67,6 @@ const PIPELINE_PRESETS = [
     label: '多阶段 CI 全链路流水线 (Git + 测试 + 构建)',
     name: 'fullstack-ci-pipeline',
     description: '标准三阶段 Tekton 流水线：源码检出 -> 单元测试 -> 产物构建打包',
-    workspaceName: 'shared-workspace',
     tasks: [
       {
         name: 'fetch-source',
@@ -97,7 +98,6 @@ const PIPELINE_PRESETS = [
     label: 'Go 微服务编译流水线',
     name: 'go-microservice-pipeline',
     description: '编译 Go 服务二进制并执行单元测试套件',
-    workspaceName: 'shared-workspace',
     tasks: [
       {
         name: 'go-test',
@@ -119,7 +119,6 @@ const PIPELINE_PRESETS = [
     label: '前端工程打包流水线',
     name: 'frontend-release-pipeline',
     description: '安装 Node 依赖并构建生产环境静态产物',
-    workspaceName: '',
     tasks: [
       {
         name: 'npm-build',
@@ -137,6 +136,7 @@ function getFormattedResources({
   intl,
   isReadOnly,
   openDeleteModal,
+  openEditPipelineModal,
   openQuickRunModal,
   resources
 }) {
@@ -208,6 +208,17 @@ function getFormattedResources({
           />
           {!isReadOnly ? (
             <Button
+              hasIconOnly
+              iconDescription="修改流水线"
+              kind="ghost"
+              onClick={() => openEditPipelineModal(pipeline)}
+              renderIcon={EditIcon}
+              size="sm"
+              tooltipPosition="left"
+            />
+          ) : null}
+          {!isReadOnly ? (
+            <Button
               className="tkn--danger"
               hasIconOnly
               iconDescription={intl.formatMessage({
@@ -248,8 +259,9 @@ export function Pipelines() {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [toBeDeleted, setToBeDeleted] = useState([]);
 
-  // Create Tekton Pipeline Modal State (Multi-Task Visual Builder + YAML Dual Mode)
+  // Create / Edit Tekton Pipeline Modal State (Multi-Task Visual Builder + YAML Dual Mode)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [editingPipeline, setEditingPipeline] = useState(null);
   const [createMode, setCreateMode] = useState('form'); // 'form' | 'yaml'
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState(null);
@@ -332,16 +344,6 @@ export function Pipelines() {
 
     const spec = {
       ...(form.description ? { description: form.description } : {}),
-      ...(form.workspaceName
-        ? {
-            workspaces: [
-              {
-                name: form.workspaceName.trim(),
-                description: '流水线各 Task 节点共享的工作空间目录'
-              }
-            ]
-          }
-        : {}),
       tasks: taskEntries
     };
 
@@ -361,6 +363,7 @@ export function Pipelines() {
   }
 
   function openCreatePipelineModal() {
+    setEditingPipeline(null);
     const defaultNs =
       namespace && namespace !== ALL_NAMESPACES ? namespace : 'default';
     const preset = PIPELINE_PRESETS[0];
@@ -368,11 +371,65 @@ export function Pipelines() {
       name: '',
       namespace: defaultNs,
       description: preset.description,
-      workspaceName: preset.workspaceName,
       tasks: preset.tasks.map(t => ({ ...t }))
     };
     setPipelineForm(nextForm);
     setYamlText(buildYamlFromForm(nextForm));
+    setCreateError(null);
+    setCreateMode('form');
+    setIsCreateModalOpen(true);
+  }
+
+  function openEditPipelineModal(pipeline) {
+    setEditingPipeline(pipeline);
+    const parsedTasks = (pipeline.spec?.tasks || []).map((t, idx) => {
+      const firstStep = t.taskSpec?.steps?.[0] || {};
+      return {
+        name: t.name || `stage-${idx + 1}`,
+        taskRefName: t.taskRef?.name || '',
+        runAfter: Array.isArray(t.runAfter) ? t.runAfter[0] || '' : '',
+        stepImage: firstStep.image || 'alpine:latest',
+        stepScript: firstStep.script || ''
+      };
+    });
+    const nextForm = {
+      name: pipeline.metadata?.name || '',
+      namespace: pipeline.metadata?.namespace || 'default',
+      description: pipeline.spec?.description || '',
+      workspaceName: pipeline.spec?.workspaces?.[0]?.name || 'shared-workspace',
+      tasks:
+        parsedTasks.length > 0
+          ? parsedTasks
+          : [
+              {
+                name: 'stage-1',
+                taskRefName: '',
+                runAfter: '',
+                stepImage: 'alpine:latest',
+                stepScript: '#!/bin/sh\necho "Running..."'
+              }
+            ]
+    };
+    setPipelineForm(nextForm);
+    const cleanResource = {
+      apiVersion: pipeline.apiVersion || 'tekton.dev/v1',
+      kind: pipeline.kind || 'Pipeline',
+      metadata: {
+        name: pipeline.metadata?.name,
+        namespace: pipeline.metadata?.namespace || 'default',
+        ...(pipeline.metadata?.resourceVersion
+          ? { resourceVersion: pipeline.metadata.resourceVersion }
+          : {}),
+        ...(pipeline.metadata?.labels
+          ? { labels: pipeline.metadata.labels }
+          : {}),
+        ...(pipeline.metadata?.annotations
+          ? { annotations: pipeline.metadata.annotations }
+          : {})
+      },
+      spec: pipeline.spec || { tasks: [] }
+    };
+    setYamlText(yaml.stringify(cleanResource));
     setCreateError(null);
     setCreateMode('form');
     setIsCreateModalOpen(true);
@@ -386,7 +443,6 @@ export function Pipelines() {
       name: preset.name,
       namespace: defaultNs,
       description: preset.description,
-      workspaceName: preset.workspaceName || '',
       tasks: preset.tasks.map(t => ({ ...t }))
     };
     setPipelineForm(updated);
@@ -448,34 +504,75 @@ export function Pipelines() {
           setCreateError('YAML 中必须包含 metadata.name 字段');
           return;
         }
-        await createTektonPipeline({
-          rawResource: parsed,
-          namespace: parsed.metadata.namespace || 'default'
-        });
-        setCreateSuccess(
-          `Tekton 流水线 "${parsed.metadata.name}" 创建成功！`
-        );
+        if (editingPipeline) {
+          if (
+            editingPipeline.metadata?.resourceVersion &&
+            !parsed.metadata.resourceVersion
+          ) {
+            parsed.metadata.resourceVersion =
+              editingPipeline.metadata.resourceVersion;
+          }
+          await updateTektonPipeline({
+            name: editingPipeline.metadata.name,
+            namespace: editingPipeline.metadata.namespace || 'default',
+            rawResource: parsed
+          });
+          setCreateSuccess(
+            `Tekton 流水线 "${editingPipeline.metadata.name}" 修改成功！`
+          );
+        } else {
+          await createTektonPipeline({
+            rawResource: parsed,
+            namespace: parsed.metadata.namespace || 'default'
+          });
+          setCreateSuccess(
+            `Tekton 流水线 "${parsed.metadata.name}" 创建成功！`
+          );
+        }
       } else {
         if (!pipelineForm.name.trim()) {
           setCreateError('请输入流水线名称（例如：fullstack-ci-pipeline）');
           return;
         }
         const rawResource = buildResourceObjectFromForm(pipelineForm);
-        await createTektonPipeline({
-          rawResource,
-          namespace: rawResource.metadata.namespace
-        });
-        setCreateSuccess(
-          `Tekton 流水线 "${rawResource.metadata.name}" (${rawResource.spec.tasks.length} 个阶段任务) 创建成功！`
-        );
+        if (editingPipeline) {
+          rawResource.metadata = {
+            ...editingPipeline.metadata,
+            name: editingPipeline.metadata.name,
+            namespace: editingPipeline.metadata.namespace || 'default'
+          };
+          rawResource.spec = {
+            ...(editingPipeline.spec || {}),
+            ...rawResource.spec
+          };
+          await updateTektonPipeline({
+            name: editingPipeline.metadata.name,
+            namespace: editingPipeline.metadata.namespace || 'default',
+            rawResource
+          });
+          setCreateSuccess(
+            `Tekton 流水线 "${editingPipeline.metadata.name}" (${rawResource.spec.tasks.length} 个阶段任务) 修改成功！`
+          );
+        } else {
+          await createTektonPipeline({
+            rawResource,
+            namespace: rawResource.metadata.namespace
+          });
+          setCreateSuccess(
+            `Tekton 流水线 "${rawResource.metadata.name}" (${rawResource.spec.tasks.length} 个阶段任务) 创建成功！`
+          );
+        }
       }
       setIsCreateModalOpen(false);
+      setEditingPipeline(null);
       await queryClient.invalidateQueries({ queryKey: ['tekton.dev'] });
       if (typeof refetch === 'function') {
         refetch();
       }
     } catch (err) {
-      let msg = err.message || '创建 Tekton 流水线失败';
+      let msg =
+        err.message ||
+        (editingPipeline ? '修改 Tekton 流水线失败' : '创建 Tekton 流水线失败');
       if (err.response && typeof err.response.text === 'function') {
         try {
           const text = await err.response.text();
@@ -787,6 +884,7 @@ export function Pipelines() {
                 intl,
                 isReadOnly,
                 openDeleteModal,
+                openEditPipelineModal,
                 openQuickRunModal,
                 resources
               })}
@@ -809,12 +907,27 @@ export function Pipelines() {
       {/* Multi-Task Visual DAG Builder & Native YAML Dual-Mode Modal */}
       <Modal
         className="platform-modal"
-        modalHeading="新建 Tekton 流水线 (可视化 DAG 编排 + 原生 YAML)"
-        onRequestClose={() => setIsCreateModalOpen(false)}
+        modalHeading={
+          editingPipeline
+            ? '修改 Tekton 流水线 (可视化 DAG 编排 + 原生 YAML)'
+            : '新建 Tekton 流水线 (可视化 DAG 编排 + 原生 YAML)'
+        }
+        onRequestClose={() => {
+          setIsCreateModalOpen(false);
+          setEditingPipeline(null);
+        }}
         onRequestSubmit={handleCreatePipeline}
         open={isCreateModalOpen}
         primaryButtonDisabled={creating}
-        primaryButtonText={creating ? '正在创建...' : '创建 Tekton Pipeline'}
+        primaryButtonText={
+          editingPipeline
+            ? creating
+              ? '正在保存...'
+              : '保存修改'
+            : creating
+              ? '正在创建...'
+              : '创建 Tekton Pipeline'
+        }
         secondaryButtonText="取消"
       >
         <div className="platform-modal-form">
@@ -870,6 +983,7 @@ export function Pipelines() {
             <>
               <div className="form-grid-2col">
                 <TextInput
+                  disabled={Boolean(editingPipeline)}
                   id="tekton-pipe-name-input"
                   labelText="Pipeline 名称 (metadata.name) *"
                   onChange={e =>
@@ -879,6 +993,7 @@ export function Pipelines() {
                   value={pipelineForm.name}
                 />
                 <TextInput
+                  disabled={Boolean(editingPipeline)}
                   id="tekton-pipe-ns-input"
                   labelText="目标 K8s Namespace"
                   onChange={e =>
@@ -892,32 +1007,18 @@ export function Pipelines() {
                 />
               </div>
 
-              <div className="form-grid-2col">
-                <TextInput
-                  id="tekton-pipe-desc-input"
-                  labelText="流水线描述 (spec.description)"
-                  onChange={e =>
-                    setPipelineForm({
-                      ...pipelineForm,
-                      description: e.target.value
-                    })
-                  }
-                  placeholder="描述该 Tekton 流水线的构建与交付目标"
-                  value={pipelineForm.description}
-                />
-                <TextInput
-                  id="tekton-pipe-ws-input"
-                  labelText="共享工作空间 (spec.workspaces，可选)"
-                  onChange={e =>
-                    setPipelineForm({
-                      ...pipelineForm,
-                      workspaceName: e.target.value
-                    })
-                  }
-                  placeholder="例如: shared-workspace"
-                  value={pipelineForm.workspaceName}
-                />
-              </div>
+              <TextInput
+                id="tekton-pipe-desc-input"
+                labelText="流水线描述 (spec.description)"
+                onChange={e =>
+                  setPipelineForm({
+                    ...pipelineForm,
+                    description: e.target.value
+                  })
+                }
+                placeholder="描述该 Tekton 流水线的构建与交付目标"
+                value={pipelineForm.description}
+              />
 
               {/* Multi-Task DAG Builder Section */}
               <div

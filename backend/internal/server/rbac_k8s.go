@@ -391,9 +391,53 @@ func (s *Server) reconcileLabeledK8sRBAC(ctx context.Context) {
 		}
 		s.reconcileRoleNamespaceBindings(ctx, r.Name, r.RoleType, boundNS)
 	}
+	s.cleanupLegacySharedGroupSubjects(ctx)
 }
 
-// getRoleSubjects gathers all Subject entries (Group + assigned Users) for a given ClusterRole
+func stripLegacySharedGroups(subjects []rbacv1.Subject, roleRefName string) ([]rbacv1.Subject, bool) {
+	filtered := make([]rbacv1.Subject, 0, len(subjects))
+	changed := false
+	for _, subj := range subjects {
+		if subj.Kind == "Group" && (subj.Name == "tekton-devops:worker" || subj.Name == "tekton-devops:readonly") && subj.Name != "tekton-devops:"+roleRefName {
+			changed = true
+			continue
+		}
+		filtered = append(filtered, subj)
+	}
+	return filtered, changed
+}
+
+func (s *Server) cleanupLegacySharedGroupSubjects(ctx context.Context) {
+	if s.k8sBundle == nil || s.k8sBundle.Clientset == nil {
+		return
+	}
+	if crbList, err := s.k8sBundle.Clientset.RbacV1().ClusterRoleBindings().List(ctx, metav1.ListOptions{
+		LabelSelector: PlatformRBACLabelSelector,
+	}); err == nil && crbList != nil {
+		for i := range crbList.Items {
+			crb := &crbList.Items[i]
+			if updated, changed := stripLegacySharedGroups(crb.Subjects, crb.RoleRef.Name); changed {
+				crb.Subjects = updated
+				_, _ = s.k8sBundle.Clientset.RbacV1().ClusterRoleBindings().Update(ctx, crb, metav1.UpdateOptions{})
+			}
+		}
+	}
+	if rbList, err := s.k8sBundle.Clientset.RbacV1().RoleBindings("").List(ctx, metav1.ListOptions{
+		LabelSelector: PlatformRBACLabelSelector,
+	}); err == nil && rbList != nil {
+		for i := range rbList.Items {
+			rb := &rbList.Items[i]
+			if updated, changed := stripLegacySharedGroups(rb.Subjects, rb.RoleRef.Name); changed {
+				rb.Subjects = updated
+				_, _ = s.k8sBundle.Clientset.RbacV1().RoleBindings(rb.Namespace).Update(ctx, rb, metav1.UpdateOptions{})
+			}
+		}
+	}
+}
+
+// getRoleSubjects gathers all Subject entries (role-specific Group + assigned Users) for a given ClusterRole.
+// Never attach a shared role-type Group (e.g. tekton-devops:worker) because different roles of the same
+// type have distinct namespace scopes and permissions; sharing a group would leak permissions across roles.
 func (s *Server) getRoleSubjects(ctx context.Context, roleName, roleType string) []rbacv1.Subject {
 	rType := normalizeRoleType(roleType)
 	groupName := "tekton-devops:" + roleName
@@ -403,11 +447,13 @@ func (s *Server) getRoleSubjects(ctx context.Context, roleName, roleType string)
 			Name:     groupName,
 			APIGroup: "rbac.authorization.k8s.io",
 		},
-		{
+	}
+	if roleName == RoleNameAdmin || rType == "admin" {
+		subjects = append(subjects, rbacv1.Subject{
 			Kind:     "Group",
-			Name:     "tekton-devops:" + rType,
+			Name:     "tekton-devops:admin",
 			APIGroup: "rbac.authorization.k8s.io",
-		},
+		})
 	}
 	seenUsers := make(map[string]bool)
 	if roleName == RoleNameAdmin || rType == "admin" {
@@ -419,13 +465,50 @@ func (s *Server) getRoleSubjects(ctx context.Context, roleName, roleType string)
 		seenUsers["admin"] = true
 	}
 
+	// Preserve existing User subjects already bound to this role in Kubernetes (important in DB-less mode)
+	if s.k8sBundle != nil && s.k8sBundle.Clientset != nil {
+		labelSel := fmt.Sprintf("%s=%s,rbac.tekton-devops.io/role-name=%s", PlatformRBACLabelKey, PlatformRBACLabelVal, roleName)
+		if crbList, err := s.k8sBundle.Clientset.RbacV1().ClusterRoleBindings().List(ctx, metav1.ListOptions{
+			LabelSelector: labelSel,
+		}); err == nil && crbList != nil {
+			for _, crb := range crbList.Items {
+				for _, subj := range crb.Subjects {
+					if subj.Kind == "User" && subj.Name != "" && subj.Name != "@role" && !seenUsers[subj.Name] {
+						seenUsers[subj.Name] = true
+						subjects = append(subjects, rbacv1.Subject{
+							Kind:     "User",
+							Name:     subj.Name,
+							APIGroup: "rbac.authorization.k8s.io",
+						})
+					}
+				}
+			}
+		}
+		if rbList, err := s.k8sBundle.Clientset.RbacV1().RoleBindings("").List(ctx, metav1.ListOptions{
+			LabelSelector: labelSel,
+		}); err == nil && rbList != nil {
+			for _, rb := range rbList.Items {
+				for _, subj := range rb.Subjects {
+					if subj.Kind == "User" && subj.Name != "" && subj.Name != "@role" && !seenUsers[subj.Name] {
+						seenUsers[subj.Name] = true
+						subjects = append(subjects, rbacv1.Subject{
+							Kind:     "User",
+							Name:     subj.Name,
+							APIGroup: "rbac.authorization.k8s.io",
+						})
+					}
+				}
+			}
+		}
+	}
+
 	rows, err := s.db.QueryContext(ctx, repository.Rebind(s.cfg.Database.Driver,
 		`SELECT DISTINCT username FROM k8s_role_bindings WHERE role_name = ?`), roleName)
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {
 			var uName string
-			if rows.Scan(&uName) == nil && uName != "" && !seenUsers[uName] {
+			if rows.Scan(&uName) == nil && uName != "" && uName != "@role" && !seenUsers[uName] {
 				seenUsers[uName] = true
 				subjects = append(subjects, rbacv1.Subject{
 					Kind:     "User",
@@ -875,29 +958,39 @@ func (s *Server) getRolePermissionsByName(ctx context.Context, roleName, fallbac
 }
 
 // extractClaimsFromRequest parses the user's JWT from X-Platform-Token, Authorization header, or query parameter
+// and refreshes the user's current role from authService so role changes take effect immediately.
 func (s *Server) extractClaimsFromRequest(c *gin.Context) *crypto.Claims {
+	var parsed *crypto.Claims
 	if v, ok := c.Get("claims"); ok {
-		if cl, ok := v.(*crypto.Claims); ok {
-			return cl
+		if cl, ok := v.(*crypto.Claims); ok && cl != nil {
+			copyCl := *cl
+			parsed = &copyCl
 		}
 	}
-	var tokenStr string
-	if pToken := strings.TrimSpace(c.GetHeader("X-Platform-Token")); pToken != "" {
-		tokenStr = strings.TrimSpace(strings.TrimPrefix(pToken, "Bearer "))
-	} else {
-		authHeader := c.GetHeader("Authorization")
-		if strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
-			tokenStr = strings.TrimSpace(authHeader[7:])
-		} else if qToken := c.Query("token"); qToken != "" {
-			tokenStr = qToken
+	if parsed == nil {
+		var tokenStr string
+		if pToken := strings.TrimSpace(c.GetHeader("X-Platform-Token")); pToken != "" {
+			tokenStr = strings.TrimSpace(strings.TrimPrefix(pToken, "Bearer "))
+		} else {
+			authHeader := c.GetHeader("Authorization")
+			if strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
+				tokenStr = strings.TrimSpace(authHeader[7:])
+			} else if qToken := c.Query("token"); qToken != "" {
+				tokenStr = qToken
+			}
+		}
+		if tokenStr != "" {
+			if claims, err := crypto.ParseToken(tokenStr, s.cfg.JWTSecret); err == nil && claims != nil {
+				parsed = claims
+			}
 		}
 	}
-	if tokenStr != "" {
-		if claims, err := crypto.ParseToken(tokenStr, s.cfg.JWTSecret); err == nil {
-			return claims
+	if parsed != nil && parsed.UserID != "" && s.authService != nil {
+		if u, err := s.authService.GetUserByID(c.Request.Context(), parsed.UserID); err == nil && u != nil {
+			parsed.Role = u.Role
 		}
 	}
-	return nil
+	return parsed
 }
 
 // resolveUserNamespaceRole evaluates a user's effective role ("admin", "worker", "readonly", or "none")
@@ -928,18 +1021,15 @@ func (s *Server) resolveUserNamespaceRole(ctx context.Context, username, globalR
 
 		checkSubjects := func(subjects []rbacv1.Subject, roleRefName, ns string) {
 			for _, subj := range subjects {
-				isUserMatch := subj.Kind == "User" && subj.Name == username
-				isGroupMatch := subj.Kind == "Group" && (subj.Name == "tekton-devops:"+roleRefName || subj.Name == "tekton-devops:"+normGlobal)
-				if isUserMatch || (isGroupMatch && normalizeRoleType(roleRefName) == normGlobal) {
+				if subj.Kind == "User" && subj.Name == username {
 					hasBindings = true
 					if !boundSet[ns] {
 						boundSet[ns] = true
 						boundNamespaces = append(boundNamespaces, ns)
 					}
 					rType := normalizeRoleType(roleRefName)
-					groupsMap["tekton-devops:"+rType] = true
 					groupsMap["tekton-devops:"+roleRefName] = true
-					if ns == "*" || namespace == "" || namespace == "ALL_NAMESPACES" || ns == namespace {
+					if ns == "*" || namespace == "" || namespace == "*" || namespace == "ALL_NAMESPACES" || ns == namespace {
 						if roleRank[rType] > roleRank[bestRoleType] {
 							bestRoleType = rType
 							bestRoleName = roleRefName
@@ -949,9 +1039,11 @@ func (s *Server) resolveUserNamespaceRole(ctx context.Context, username, globalR
 			}
 		}
 
+		crbOK := false
 		if crbList, err := s.k8sBundle.Clientset.RbacV1().ClusterRoleBindings().List(ctx, metav1.ListOptions{
 			LabelSelector: PlatformRBACLabelSelector,
 		}); err == nil && crbList != nil {
+			crbOK = true
 			for _, crb := range crbList.Items {
 				if crb.Labels[PlatformRBACLabelKey] == PlatformRBACLabelVal {
 					checkSubjects(crb.Subjects, crb.RoleRef.Name, "*")
@@ -959,9 +1051,11 @@ func (s *Server) resolveUserNamespaceRole(ctx context.Context, username, globalR
 			}
 		}
 
+		rbOK := false
 		if rbList, err := s.k8sBundle.Clientset.RbacV1().RoleBindings("").List(ctx, metav1.ListOptions{
 			LabelSelector: PlatformRBACLabelSelector,
 		}); err == nil && rbList != nil {
+			rbOK = true
 			for _, rb := range rbList.Items {
 				if rb.Labels[PlatformRBACLabelKey] == PlatformRBACLabelVal {
 					checkSubjects(rb.Subjects, rb.RoleRef.Name, rb.Namespace)
@@ -978,6 +1072,9 @@ func (s *Server) resolveUserNamespaceRole(ctx context.Context, username, globalR
 				return bestRoleType, bestRoleName, groups, boundNamespaces
 			}
 			return "none", RoleNameReadonly, groups, boundNamespaces
+		}
+		if crbOK && rbOK {
+			return "none", RoleNameReadonly, []string{"system:authenticated"}, []string{}
 		}
 	}
 
@@ -1005,7 +1102,7 @@ func (s *Server) resolveUserNamespaceRole(ctx context.Context, username, globalR
 				groupsMap[grp] = true
 			}
 			rType := normalizeRoleType(rName)
-			if ns == "*" || namespace == "" || namespace == "ALL_NAMESPACES" || ns == namespace {
+			if ns == "*" || namespace == "" || namespace == "*" || namespace == "ALL_NAMESPACES" || ns == namespace {
 				if roleRank[rType] > roleRank[bestRoleType] {
 					bestRoleType = rType
 					bestRoleName = rName
@@ -1127,9 +1224,9 @@ func (s *Server) sanitizeAndPrepareK8sProxy(c *gin.Context) bool {
 		globalRole = claims.Role
 	}
 
-	effRole, roleName, groups, _ := s.resolveUserNamespaceRole(c.Request.Context(), username, globalRole, reqNamespace)
+	effRole, roleName, groups, boundNS := s.resolveUserNamespaceRole(c.Request.Context(), username, globalRole, reqNamespace)
 
-	// 3. Enforce RBAC write protection on mutating HTTP verbs (POST, PUT, PATCH, DELETE)
+	// 3. Enforce RBAC protection on ALL requests (GET/LIST/POST/PUT/PATCH/DELETE)
 	method := c.Request.Method
 	isMutating := method == http.MethodPost || method == http.MethodPut || method == http.MethodPatch || method == http.MethodDelete
 	if isMutating {
@@ -1146,7 +1243,54 @@ func (s *Server) sanitizeAndPrepareK8sProxy(c *gin.Context) bool {
 			c.Abort()
 			return false
 		}
+	}
 
+	// Enforce Namespace-level RBAC for both read and write requests when a specific namespace is targeted
+	normGlobal := normalizeRoleType(globalRole)
+	isClusterAdmin := normGlobal == "admin" || username == "admin"
+	hasWildcard := isClusterAdmin
+	allowedSet := make(map[string]bool)
+	for _, bns := range boundNS {
+		if bns == "*" {
+			hasWildcard = true
+		}
+		allowedSet[bns] = true
+	}
+
+	if hasExplicitNS && !hasWildcard {
+		if !allowedSet[reqNamespace] || effRole == "none" {
+			c.JSON(http.StatusForbidden, gin.H{
+				"apiVersion": "v1",
+				"kind":       "Status",
+				"status":     "Failure",
+				"reason":     "Forbidden",
+				"code":       http.StatusForbidden,
+				"message":    fmt.Sprintf("K8s RBAC 权限拒绝: 用户 '%s' 在命名空间 '%s' 下无访问权限", username, reqNamespace),
+			})
+			c.Abort()
+			return false
+		}
+
+		apiGroup, resource, isCollection := parseK8sGroupAndResourceFromPath(c.Request.URL.Path)
+		verb := httpMethodToK8sVerb(method, isCollection)
+
+		if allowed, evaluatedByK8s := s.k8sNativeSubjectAccessReview(c.Request.Context(), username, groups, reqNamespace, apiGroup, resource, verb); evaluatedByK8s {
+			if !allowed {
+				c.JSON(http.StatusForbidden, gin.H{
+					"apiVersion": "v1",
+					"kind":       "Status",
+					"status":     "Failure",
+					"reason":     "Forbidden",
+					"code":       http.StatusForbidden,
+					"message":    fmt.Sprintf("Kubernetes RBAC 拒绝: 用户 '%s' (角色 %s) 无权访问命名空间 '%s' (%s/%s %s)", username, roleName, reqNamespace, apiGroup, resource, verb),
+				})
+				c.Abort()
+				return false
+			}
+		}
+	}
+
+	if isMutating {
 		apiGroup, resource, isCollection := parseK8sGroupAndResourceFromPath(c.Request.URL.Path)
 		verb := httpMethodToK8sVerb(method, isCollection)
 
@@ -1180,6 +1324,12 @@ func (s *Server) sanitizeAndPrepareK8sProxy(c *gin.Context) bool {
 				return false
 			}
 		}
+	}
+
+	// Mark cluster-wide GET list requests for namespace filtering if user lacks wildcard "*" access
+	if !hasExplicitNS && method == http.MethodGet && !hasWildcard {
+		c.Set("k8s_filter_ns_items", true)
+		c.Set("k8s_allowed_ns_set", allowedSet)
 	}
 
 	// 4. Clean platform JWT headers before forwarding to kube-apiserver
@@ -1924,9 +2074,8 @@ func (s *Server) handleListRBACUsers(c *gin.Context) {
 	for _, u := range users {
 		normRole := normalizeRoleType(u.Role)
 		effRole, roleName, _, boundNS := s.resolveUserNamespaceRole(c.Request.Context(), u.Username, normRole, "*")
-		roleNS := s.getRoleBoundNamespaces(c.Request.Context(), roleName, effRole, nil)
-		if len(roleNS) > 0 {
-			boundNS = roleNS
+		if len(boundNS) == 0 && effRole != "none" {
+			boundNS = s.getRoleBoundNamespaces(c.Request.Context(), roleName, effRole, nil)
 		}
 		enriched = append(enriched, gin.H{
 			"id":               u.ID,
@@ -2042,6 +2191,19 @@ func (s *Server) handleUpdateRBACUser(c *gin.Context) {
 	})
 }
 
+func filterOutUserSubject(subjects []rbacv1.Subject, username string) ([]rbacv1.Subject, bool) {
+	filtered := make([]rbacv1.Subject, 0, len(subjects))
+	removed := false
+	for _, subj := range subjects {
+		if subj.Kind == "User" && subj.Name == username {
+			removed = true
+			continue
+		}
+		filtered = append(filtered, subj)
+	}
+	return filtered, removed
+}
+
 func (s *Server) deleteUserK8sBindings(ctx context.Context, username string) {
 	if s.k8sBundle == nil || s.k8sBundle.Clientset == nil || username == "" {
 		return
@@ -2049,24 +2211,26 @@ func (s *Server) deleteUserK8sBindings(ctx context.Context, username string) {
 	if crbList, err := s.k8sBundle.Clientset.RbacV1().ClusterRoleBindings().List(ctx, metav1.ListOptions{
 		LabelSelector: PlatformRBACLabelSelector,
 	}); err == nil && crbList != nil {
-		for _, crb := range crbList.Items {
-			for _, subj := range crb.Subjects {
-				if subj.Kind == "User" && subj.Name == username {
-					_ = s.k8sBundle.Clientset.RbacV1().ClusterRoleBindings().Delete(ctx, crb.Name, metav1.DeleteOptions{})
-					break
-				}
+		for i := range crbList.Items {
+			crb := &crbList.Items[i]
+			updatedSubjects, userRemoved := filterOutUserSubject(crb.Subjects, username)
+			updatedSubjects, legacyRemoved := stripLegacySharedGroups(updatedSubjects, crb.RoleRef.Name)
+			if userRemoved || legacyRemoved {
+				crb.Subjects = updatedSubjects
+				_, _ = s.k8sBundle.Clientset.RbacV1().ClusterRoleBindings().Update(ctx, crb, metav1.UpdateOptions{})
 			}
 		}
 	}
 	if rbList, err := s.k8sBundle.Clientset.RbacV1().RoleBindings("").List(ctx, metav1.ListOptions{
 		LabelSelector: PlatformRBACLabelSelector,
 	}); err == nil && rbList != nil {
-		for _, rb := range rbList.Items {
-			for _, subj := range rb.Subjects {
-				if subj.Kind == "User" && subj.Name == username {
-					_ = s.k8sBundle.Clientset.RbacV1().RoleBindings(rb.Namespace).Delete(ctx, rb.Name, metav1.DeleteOptions{})
-					break
-				}
+		for i := range rbList.Items {
+			rb := &rbList.Items[i]
+			updatedSubjects, userRemoved := filterOutUserSubject(rb.Subjects, username)
+			updatedSubjects, legacyRemoved := stripLegacySharedGroups(updatedSubjects, rb.RoleRef.Name)
+			if userRemoved || legacyRemoved {
+				rb.Subjects = updatedSubjects
+				_, _ = s.k8sBundle.Clientset.RbacV1().RoleBindings(rb.Namespace).Update(ctx, rb, metav1.UpdateOptions{})
 			}
 		}
 	}
@@ -2243,6 +2407,23 @@ func (s *Server) handleCreateRBACBinding(c *gin.Context) {
 		return
 	}
 
+	roleNS := s.getRoleBoundNamespaces(c.Request.Context(), roleName, rType, nil)
+	if ns == "*" {
+		roleNS = []string{"*"}
+	} else {
+		foundNS := false
+		for _, existingNS := range roleNS {
+			if existingNS == ns {
+				foundNS = true
+				break
+			}
+		}
+		if !foundNS {
+			roleNS = append(roleNS, ns)
+		}
+	}
+	s.reconcileRoleNamespaceBindings(c.Request.Context(), roleName, rType, roleNS)
+
 	api.Success(c, K8sRoleBindingItem{
 		ID:        id,
 		Username:  username,
@@ -2257,14 +2438,99 @@ func (s *Server) handleCreateRBACBinding(c *gin.Context) {
 	})
 }
 
-// handleDeleteRBACBinding deletes a labeled K8s RoleBinding
+// handleDeleteRBACBinding deletes a labeled K8s RoleBinding or removes the user subject from it
 func (s *Server) handleDeleteRBACBinding(c *gin.Context) {
 	if !s.requirePlatformAdmin(c) {
 		return
 	}
+	ctx := c.Request.Context()
 	id := strings.TrimSpace(c.Param("id"))
-	_, _ = s.db.ExecContext(c.Request.Context(), repository.Rebind(s.cfg.Database.Driver,
+
+	var dbUsername, dbNS, dbRoleName string
+	_ = s.db.QueryRowContext(ctx, repository.Rebind(s.cfg.Database.Driver,
+		`SELECT username, namespace, role_name FROM k8s_role_bindings WHERE id = ?`), id).Scan(&dbUsername, &dbNS, &dbRoleName)
+
+	_, _ = s.db.ExecContext(ctx, repository.Rebind(s.cfg.Database.Driver,
 		`DELETE FROM k8s_role_bindings WHERE id = ?`), id)
+
+	if s.k8sBundle != nil && s.k8sBundle.Clientset != nil {
+		if dbUsername != "" {
+			if dbNS == "*" {
+				if crbList, err := s.k8sBundle.Clientset.RbacV1().ClusterRoleBindings().List(ctx, metav1.ListOptions{
+					LabelSelector: PlatformRBACLabelSelector,
+				}); err == nil && crbList != nil {
+					for i := range crbList.Items {
+						crb := &crbList.Items[i]
+						if dbRoleName != "" && crb.RoleRef.Name != dbRoleName {
+							continue
+						}
+						if updated, changed := filterOutUserSubject(crb.Subjects, dbUsername); changed {
+							crb.Subjects = updated
+							_, _ = s.k8sBundle.Clientset.RbacV1().ClusterRoleBindings().Update(ctx, crb, metav1.UpdateOptions{})
+						}
+					}
+				}
+			} else if dbNS != "" {
+				if rbList, err := s.k8sBundle.Clientset.RbacV1().RoleBindings(dbNS).List(ctx, metav1.ListOptions{
+					LabelSelector: PlatformRBACLabelSelector,
+				}); err == nil && rbList != nil {
+					for i := range rbList.Items {
+						rb := &rbList.Items[i]
+						if dbRoleName != "" && rb.RoleRef.Name != dbRoleName {
+							continue
+						}
+						if updated, changed := filterOutUserSubject(rb.Subjects, dbUsername); changed {
+							rb.Subjects = updated
+							_, _ = s.k8sBundle.Clientset.RbacV1().RoleBindings(rb.Namespace).Update(ctx, rb, metav1.UpdateOptions{})
+						}
+					}
+				}
+			}
+		} else {
+			// Support deleting by Kubernetes ClusterRoleBinding / RoleBinding UID
+			if crbList, err := s.k8sBundle.Clientset.RbacV1().ClusterRoleBindings().List(ctx, metav1.ListOptions{
+				LabelSelector: PlatformRBACLabelSelector,
+			}); err == nil && crbList != nil {
+				for i := range crbList.Items {
+					crb := &crbList.Items[i]
+					if string(crb.UID) == id {
+						nonUserSubjects := make([]rbacv1.Subject, 0, len(crb.Subjects))
+						for _, subj := range crb.Subjects {
+							if subj.Kind == "User" {
+								_, _ = s.db.ExecContext(ctx, repository.Rebind(s.cfg.Database.Driver,
+									`DELETE FROM k8s_role_bindings WHERE username = ? AND role_name = ? AND namespace = '*'`), subj.Name, crb.RoleRef.Name)
+								continue
+							}
+							nonUserSubjects = append(nonUserSubjects, subj)
+						}
+						crb.Subjects = nonUserSubjects
+						_, _ = s.k8sBundle.Clientset.RbacV1().ClusterRoleBindings().Update(ctx, crb, metav1.UpdateOptions{})
+					}
+				}
+			}
+			if rbList, err := s.k8sBundle.Clientset.RbacV1().RoleBindings("").List(ctx, metav1.ListOptions{
+				LabelSelector: PlatformRBACLabelSelector,
+			}); err == nil && rbList != nil {
+				for i := range rbList.Items {
+					rb := &rbList.Items[i]
+					if string(rb.UID) == id {
+						nonUserSubjects := make([]rbacv1.Subject, 0, len(rb.Subjects))
+						for _, subj := range rb.Subjects {
+							if subj.Kind == "User" {
+								_, _ = s.db.ExecContext(ctx, repository.Rebind(s.cfg.Database.Driver,
+									`DELETE FROM k8s_role_bindings WHERE username = ? AND role_name = ? AND namespace = ?`), subj.Name, rb.RoleRef.Name, rb.Namespace)
+								continue
+							}
+							nonUserSubjects = append(nonUserSubjects, subj)
+						}
+						rb.Subjects = nonUserSubjects
+						_, _ = s.k8sBundle.Clientset.RbacV1().RoleBindings(rb.Namespace).Update(ctx, rb, metav1.UpdateOptions{})
+					}
+				}
+			}
+		}
+	}
+
 	api.Success(c, gin.H{"deleted": id})
 }
 
@@ -2567,6 +2833,10 @@ func (s *Server) handleNativeDashboardMetrics(c *gin.Context) {
 
 	nsList := s.listNamespacesInternal(c.Request.Context(), uName, gRole)
 	totalNamespaces := len(nsList)
+	allowedNSSet := make(map[string]bool, len(nsList))
+	for _, n := range nsList {
+		allowedNSSet[n.Name] = true
+	}
 
 	var totalLegacyProjects int
 	_ = s.db.QueryRowContext(c.Request.Context(), `SELECT count(*) FROM projects`).Scan(&totalLegacyProjects)
@@ -2588,6 +2858,9 @@ func (s *Server) handleNativeDashboardMetrics(c *gin.Context) {
 	if pipes, err := s.pipelineRepo.ListAll(c.Request.Context()); err == nil {
 		for _, p := range pipes {
 			pNS := extractPipelineNamespace(p)
+			if !allowedNSSet[pNS] {
+				continue
+			}
 			pipelineNames[p.ID] = p.Name
 			pipelineNS[p.ID] = pNS
 			if pName, ok := projectNames[p.ProjectID]; ok && pName != "" && pName != "default-workspace" {
@@ -2608,6 +2881,9 @@ func (s *Server) handleNativeDashboardMetrics(c *gin.Context) {
 			if tNS == "" {
 				tNS = "default"
 			}
+			if !allowedNSSet[tNS] {
+				continue
+			}
 			if !filterByNS || tNS == reqNS {
 				totalTasks++
 			}
@@ -2615,11 +2891,17 @@ func (s *Server) handleNativeDashboardMetrics(c *gin.Context) {
 	}
 
 	totalSecrets := 0
-	if filterByNS {
-		_ = s.db.QueryRowContext(c.Request.Context(), repository.Rebind(s.cfg.Database.Driver,
-			`SELECT count(*) FROM k8s_secrets WHERE namespace = ?`), reqNS).Scan(&totalSecrets)
-	} else {
-		_ = s.db.QueryRowContext(c.Request.Context(), `SELECT count(*) FROM k8s_secrets`).Scan(&totalSecrets)
+	if secRows, sErr := s.db.QueryContext(c.Request.Context(), `SELECT namespace, count(*) FROM k8s_secrets GROUP BY namespace`); sErr == nil {
+		defer secRows.Close()
+		for secRows.Next() {
+			var ns string
+			var cnt int
+			if secRows.Scan(&ns, &cnt) == nil && allowedNSSet[ns] {
+				if !filterByNS || ns == reqNS {
+					totalSecrets += cnt
+				}
+			}
+		}
 	}
 	var legacyCreds int
 	_ = s.db.QueryRowContext(c.Request.Context(), `SELECT count(*) FROM credentials`).Scan(&legacyCreds)
@@ -2636,6 +2918,9 @@ func (s *Server) handleNativeDashboardMetrics(c *gin.Context) {
 			}
 			if rNS == "" {
 				rNS = "default"
+			}
+			if !allowedNSSet[rNS] {
+				continue
 			}
 			if filterByNS && rNS != reqNS {
 				continue

@@ -30,70 +30,74 @@ type ClientBundle struct {
 	Namespace  string
 }
 
-// BuildClientBundle constructs a *ClientBundle according to the KubernetesConfig mode:
-// minikube, kubeconfig, in-cluster, fake
+// BuildClientBundle constructs a *ClientBundle connecting directly to Kubernetes API Server.
+// By default it uses the cluster internal API Server domain (in-cluster ServiceAccount),
+// and smoothly falls back to KUBECONFIG when running outside a Pod.
 func BuildClientBundle(cfg config.KubernetesConfig, logger *zap.Logger) (*ClientBundle, error) {
 	mode := strings.ToLower(strings.TrimSpace(cfg.Mode))
-	if mode == "" || mode == "fake" {
+	if mode == "fake" {
 		logger.Info("Kubernetes mode is 'fake', using offline simulation")
 		return nil, ErrFakeMode
 	}
 
 	var restConfig *rest.Config
 	var err error
+	resolvedMode := "in-cluster"
 
-	switch mode {
-	case "in-cluster":
-		logger.Info("Connecting to Kubernetes via in-cluster service account")
+	if mode == "" || mode == "in-cluster" {
 		restConfig, err = rest.InClusterConfig()
-		if err != nil {
-			return nil, fmt.Errorf("failed to load in-cluster config: %w", err)
+		if err == nil {
+			logger.Info("Connected to Kubernetes via cluster internal API server (in-cluster)")
+		} else {
+			// Fallback to kubeconfig when running locally outside Kubernetes Pod
+			kubeconfigPath := resolveKubeconfigPath(cfg.Kubeconfig)
+			if kubeconfigPath != "" {
+				if _, statErr := os.Stat(kubeconfigPath); statErr == nil {
+					loadingRules := &clientcmd.ClientConfigLoadingRules{ExplicitPath: kubeconfigPath}
+					configOverrides := &clientcmd.ConfigOverrides{}
+					if cfg.Context != "" {
+						configOverrides.CurrentContext = cfg.Context
+					}
+					clientConfig := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(loadingRules, configOverrides)
+					restConfig, err = clientConfig.ClientConfig()
+					if err == nil {
+						resolvedMode = "kubeconfig"
+						logger.Info("In-cluster config unavailable locally, connected via kubeconfig", zap.String("kubeconfig", kubeconfigPath))
+					}
+				}
+			}
+			if err != nil {
+				return nil, fmt.Errorf("failed to connect to kubernetes apiserver (in-cluster or kubeconfig): %w", err)
+			}
 		}
-
-	case "minikube", "kubeconfig":
+	} else {
+		// Explicit kubeconfig mode
 		kubeconfigPath := resolveKubeconfigPath(cfg.Kubeconfig)
-		logger.Info("Connecting to Kubernetes via kubeconfig",
-			zap.String("mode", mode),
-			zap.String("kubeconfig", kubeconfigPath),
-			zap.String("context", cfg.Context),
-		)
-
 		if _, statErr := os.Stat(kubeconfigPath); statErr != nil {
 			return nil, fmt.Errorf("kubeconfig file not found at '%s': %w", kubeconfigPath, statErr)
 		}
-
 		loadingRules := &clientcmd.ClientConfigLoadingRules{ExplicitPath: kubeconfigPath}
 		configOverrides := &clientcmd.ConfigOverrides{}
 		if cfg.Context != "" {
 			configOverrides.CurrentContext = cfg.Context
-		} else if mode == "minikube" {
-			configOverrides.CurrentContext = "minikube"
 		}
-
 		clientConfig := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(loadingRules, configOverrides)
 		restConfig, err = clientConfig.ClientConfig()
 		if err != nil {
-			// If minikube context was not found, retry with default context
-			if mode == "minikube" && configOverrides.CurrentContext == "minikube" {
-				logger.Warn("context 'minikube' not found in kubeconfig, falling back to current context")
-				configOverrides.CurrentContext = ""
-				clientConfig = clientcmd.NewNonInteractiveDeferredLoadingClientConfig(loadingRules, configOverrides)
-				restConfig, err = clientConfig.ClientConfig()
-			}
-			if err != nil {
-				return nil, fmt.Errorf("failed to build kubeconfig client: %w", err)
-			}
+			return nil, fmt.Errorf("failed to build kubeconfig client: %w", err)
 		}
-
-	default:
-		return nil, fmt.Errorf("unsupported kubernetes mode '%s'", mode)
+		resolvedMode = "kubeconfig"
+		logger.Info("Connected to Kubernetes API server via kubeconfig", zap.String("kubeconfig", kubeconfigPath))
 	}
 
 	if cfg.Insecure {
 		restConfig.Insecure = true
 	}
-    restConfig.QPS = 50
-	restConfig.Burst = 100
+
+	// High QPS & Burst to support fast auto-refresh polling and log streaming without client-side throttling
+	restConfig.QPS = 200
+	restConfig.Burst = 400
+
 	clientset, err := kubernetes.NewForConfig(restConfig)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create kubernetes clientset: %w", err)
@@ -110,7 +114,7 @@ func BuildClientBundle(cfg config.KubernetesConfig, logger *zap.Logger) (*Client
 	}
 
 	return &ClientBundle{
-		Mode:       mode,
+		Mode:       resolvedMode,
 		RestConfig: restConfig,
 		Clientset:  clientset,
 		Dynamic:    dynClient,

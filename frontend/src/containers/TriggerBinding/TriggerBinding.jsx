@@ -40,7 +40,7 @@ export function TriggerBindingContainer() {
   const {
     data: triggerBinding,
     error,
-    isFetching
+    isLoading: isFetching
   } = useTriggerBinding({
     name: resourceName,
     namespace

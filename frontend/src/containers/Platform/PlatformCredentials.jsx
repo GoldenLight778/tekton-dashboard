@@ -44,6 +44,7 @@ import {
   deleteK8sSecret,
   getK8sNamespaces,
   getK8sSecrets,
+  getToken,
   usePermissions
 } from '../../api/platform';
 
@@ -101,11 +102,11 @@ export function PlatformCredentials() {
   const [autoBindSA, setAutoBindSA] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchData = async (isManual = false) => {
+  const fetchData = async (isManual = false, silent = false) => {
     try {
       if (isManual) {
         setRefreshing(true);
-      } else {
+      } else if (!silent) {
         setLoading(true);
       }
       setError(null);
@@ -113,10 +114,18 @@ export function PlatformCredentials() {
         getK8sSecrets(selectedNamespace),
         getK8sNamespaces()
       ]);
-      setSecrets(Array.isArray(secList) ? secList : []);
-      setNamespaces(Array.isArray(nsList) ? nsList : []);
+      const safeSecrets = Array.isArray(secList) ? secList : [];
+      const safeNS = Array.isArray(nsList) ? nsList : [];
+      setSecrets(prev =>
+        JSON.stringify(prev) === JSON.stringify(safeSecrets) ? prev : safeSecrets
+      );
+      setNamespaces(prev =>
+        JSON.stringify(prev) === JSON.stringify(safeNS) ? prev : safeNS
+      );
     } catch (err) {
-      setError(err.message || '加载凭据列表失败');
+      if (!silent) {
+        setError(err.message || '加载凭据列表失败');
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -127,7 +136,20 @@ export function PlatformCredentials() {
     if (selectedNamespace && selectedNamespace !== ALL_NAMESPACES) {
       setTargetNS(selectedNamespace);
     }
-    fetchData(false);
+    if (!getToken()) {
+      setLoading(false);
+      return undefined;
+    }
+    fetchData(false, false);
+    const timer = setInterval(() => {
+      fetchData(false, true);
+    }, 10000);
+    const onGlobalRefresh = () => fetchData(true, false);
+    window.addEventListener('tkn-manual-refresh', onGlobalRefresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('tkn-manual-refresh', onGlobalRefresh);
+    };
   }, [selectedNamespace]);
 
   const handleTypeChange = newType => {

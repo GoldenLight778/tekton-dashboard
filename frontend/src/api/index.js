@@ -120,7 +120,12 @@ export function useNamespaces(queryConfig) {
   return useCollection({
     group: 'core',
     kind: 'namespaces',
-    queryConfig,
+    queryConfig: {
+      refetchInterval: 10000,
+      refetchOnWindowFocus: true,
+      staleTime: 2000,
+      ...queryConfig
+    },
     version: 'v1'
   });
 }

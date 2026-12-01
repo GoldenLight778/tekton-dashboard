@@ -39,7 +39,7 @@ function CustomResourceDefinition() {
   const queryParams = new URLSearchParams(location.search);
   const view = queryParams.get('view');
 
-  const { data, error, isFetching } = useResource({
+  const { data, error, isLoading: isFetching } = useResource({
     group,
     kind,
     params: {

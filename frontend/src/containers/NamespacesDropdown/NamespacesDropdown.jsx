@@ -51,15 +51,15 @@ const NamespacesDropdown = ({
       defaultMessage: 'All Namespaces'
     });
 
-  const { isFetching: isFetchingProperties } = useProperties();
+  const { isLoading: isLoadingProperties } = useProperties();
   const tenantNamespaces = useTenantNamespaces();
-  const { data: namespaces = [], isFetching: isFetchingNamespaces } =
+  const { data: namespaces = [], isLoading: isLoadingNamespaces } =
     useNamespaces({
       disableWebSocket: true,
-      enabled: !isFetchingProperties && !tenantNamespaces.length
+      enabled: !isLoadingProperties && !tenantNamespaces.length
     });
 
-  const isFetching = isFetchingProperties || isFetchingNamespaces;
+  const isLoading = isLoadingProperties || isLoadingNamespaces;
 
   const selectedItem = useMemo(() => {
     const newSelectedItem = { ...originalSelectedItem };
@@ -83,7 +83,7 @@ const NamespacesDropdown = ({
       emptyText={emptyString}
       items={items}
       label={labelString}
-      loading={isFetching}
+      loading={isLoading}
       selectedItem={selectedItem}
       titleText={titleText}
     />

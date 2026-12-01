@@ -39,6 +39,7 @@ import {
 import {
   Add as AddIcon,
   TrashCan as DeleteIcon,
+  Edit as EditIcon,
   Renew as RenewIcon,
   PlayOutline as RunIcon,
   Playlist as RunsIcon,
@@ -49,6 +50,7 @@ import ListPageLayout from '../ListPageLayout';
 import {
   createTask,
   deleteTask,
+  updateTask,
   useIsReadOnly,
   useSelectedNamespace,
   useTasks
@@ -95,6 +97,7 @@ function getFormattedResources({
   intl,
   isReadOnly,
   openDeleteModal,
+  openEditTaskModal,
   resources
 }) {
   return resources.map(task => ({
@@ -116,6 +119,18 @@ function getFormattedResources({
     ),
     actions: (
       <>
+        {!isReadOnly ? (
+          <Button
+            hasIconOnly
+            iconDescription="修改任务"
+            kind="ghost"
+            onClick={() => openEditTaskModal(task)}
+            renderIcon={EditIcon}
+            size="sm"
+            tooltipAlignment="center"
+            tooltipPosition="left"
+          />
+        ) : null}
         {!isReadOnly ? (
           <Button
             className="tkn--danger"
@@ -198,8 +213,9 @@ function Tasks() {
   const [cancelSelection, setCancelSelection] = useState(null);
   const filters = getFilters(location);
 
-  // Create Basic Task Modal State
+  // Create / Edit Basic Task Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState(null);
   const [createMode, setCreateMode] = useState('form'); // 'form' | 'yaml'
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState(null);
@@ -231,6 +247,7 @@ function Tasks() {
   });
 
   function openCreateTaskModal() {
+    setEditingTask(null);
     const defaultNs =
       namespace && namespace !== ALL_NAMESPACES ? namespace : 'default';
     const nextForm = {
@@ -263,6 +280,39 @@ function Tasks() {
         }
       })
     );
+    setCreateError(null);
+    setCreateMode('form');
+    setIsCreateModalOpen(true);
+  }
+
+  function openEditTaskModal(task) {
+    const firstStep = task.spec?.steps?.[0] || {};
+    setEditingTask(task);
+    setTaskForm({
+      name: task.metadata?.name || '',
+      namespace: task.metadata?.namespace || 'default',
+      description: task.spec?.description || '',
+      stepName: firstStep.name || 'execute',
+      image: firstStep.image || 'alpine:latest',
+      script: firstStep.script || ''
+    });
+    const cleanResource = {
+      apiVersion: task.apiVersion || 'tekton.dev/v1',
+      kind: task.kind || 'Task',
+      metadata: {
+        name: task.metadata?.name,
+        namespace: task.metadata?.namespace || 'default',
+        ...(task.metadata?.resourceVersion
+          ? { resourceVersion: task.metadata.resourceVersion }
+          : {}),
+        ...(task.metadata?.labels ? { labels: task.metadata.labels } : {}),
+        ...(task.metadata?.annotations
+          ? { annotations: task.metadata.annotations }
+          : {})
+      },
+      spec: task.spec || { steps: [] }
+    };
+    setYamlText(yaml.stringify(cleanResource));
     setCreateError(null);
     setCreateMode('form');
     setIsCreateModalOpen(true);
@@ -319,33 +369,88 @@ function Tasks() {
           setCreateError('YAML 中必须包含 metadata.name 字段');
           return;
         }
-        await createTask({
-          rawResource: parsed,
-          namespace: parsed.metadata.namespace || 'default'
-        });
-        setCreateSuccess(`基础任务 "${parsed.metadata.name}" 创建成功！`);
+        if (editingTask) {
+          if (
+            editingTask.metadata?.resourceVersion &&
+            !parsed.metadata.resourceVersion
+          ) {
+            parsed.metadata.resourceVersion =
+              editingTask.metadata.resourceVersion;
+          }
+          await updateTask({
+            name: editingTask.metadata.name,
+            namespace: editingTask.metadata.namespace || 'default',
+            rawResource: parsed
+          });
+          setCreateSuccess(`基础任务 "${editingTask.metadata.name}" 修改成功！`);
+        } else {
+          await createTask({
+            rawResource: parsed,
+            namespace: parsed.metadata.namespace || 'default'
+          });
+          setCreateSuccess(`基础任务 "${parsed.metadata.name}" 创建成功！`);
+        }
       } else {
         if (!taskForm.name.trim()) {
           setCreateError('请输入任务名称（例如：git-clone-task）');
           return;
         }
-        await createTask({
-          name: taskForm.name.trim(),
-          namespace: taskForm.namespace.trim() || 'default',
-          description: taskForm.description.trim(),
-          stepName: taskForm.stepName.trim() || 'execute',
-          image: taskForm.image.trim() || 'alpine:latest',
-          script: taskForm.script
-        });
-        setCreateSuccess(`基础任务 "${taskForm.name.trim()}" 创建成功！`);
+        if (editingTask) {
+          const existingSteps = Array.isArray(editingTask.spec?.steps)
+            ? [...editingTask.spec.steps]
+            : [];
+          const updatedFirstStep = {
+            ...(existingSteps[0] || {}),
+            name: taskForm.stepName.trim() || 'execute',
+            image: taskForm.image.trim() || 'alpine:latest',
+            script: taskForm.script
+          };
+          const updatedSteps =
+            existingSteps.length > 0
+              ? [updatedFirstStep, ...existingSteps.slice(1)]
+              : [updatedFirstStep];
+          const rawResource = {
+            apiVersion: editingTask.apiVersion || 'tekton.dev/v1',
+            kind: 'Task',
+            metadata: {
+              ...editingTask.metadata,
+              name: editingTask.metadata.name,
+              namespace: editingTask.metadata.namespace || 'default'
+            },
+            spec: {
+              ...(editingTask.spec || {}),
+              ...(taskForm.description.trim()
+                ? { description: taskForm.description.trim() }
+                : {}),
+              steps: updatedSteps
+            }
+          };
+          await updateTask({
+            name: editingTask.metadata.name,
+            namespace: editingTask.metadata.namespace || 'default',
+            rawResource
+          });
+          setCreateSuccess(`基础任务 "${editingTask.metadata.name}" 修改成功！`);
+        } else {
+          await createTask({
+            name: taskForm.name.trim(),
+            namespace: taskForm.namespace.trim() || 'default',
+            description: taskForm.description.trim(),
+            stepName: taskForm.stepName.trim() || 'execute',
+            image: taskForm.image.trim() || 'alpine:latest',
+            script: taskForm.script
+          });
+          setCreateSuccess(`基础任务 "${taskForm.name.trim()}" 创建成功！`);
+        }
       }
       setIsCreateModalOpen(false);
+      setEditingTask(null);
       await queryClient.invalidateQueries({ queryKey: ['tekton.dev'] });
       if (typeof refetch === 'function') {
         refetch();
       }
     } catch (err) {
-      let msg = err.message || '创建基础任务失败';
+      let msg = err.message || (editingTask ? '修改基础任务失败' : '创建基础任务失败');
       if (err.response && typeof err.response.text === 'function') {
         try {
           const text = await err.response.text();
@@ -585,6 +690,7 @@ function Tasks() {
                 intl,
                 isReadOnly,
                 openDeleteModal,
+                openEditTaskModal,
                 resources
               })}
               selectedNamespace={namespace}
@@ -606,12 +712,25 @@ function Tasks() {
 
       <Modal
         className="platform-modal"
-        modalHeading="新建基础任务 (Tekton Task)"
-        onRequestClose={() => setIsCreateModalOpen(false)}
+        modalHeading={
+          editingTask ? '修改基础任务 (Tekton Task)' : '新建基础任务 (Tekton Task)'
+        }
+        onRequestClose={() => {
+          setIsCreateModalOpen(false);
+          setEditingTask(null);
+        }}
         onRequestSubmit={handleCreateTask}
         open={isCreateModalOpen}
         primaryButtonDisabled={creating}
-        primaryButtonText={creating ? '正在创建...' : '创建基础任务'}
+        primaryButtonText={
+          editingTask
+            ? creating
+              ? '正在保存...'
+              : '保存修改'
+            : creating
+              ? '正在创建...'
+              : '创建基础任务'
+        }
         secondaryButtonText="取消"
       >
         <div className="platform-modal-form">
@@ -688,6 +807,7 @@ function Tasks() {
             <>
               <div className="form-grid-2col">
                 <TextInput
+                  disabled={Boolean(editingTask)}
                   id="task-name-input"
                   labelText="任务名称 (Metadata Name) *"
                   onChange={e =>
@@ -697,6 +817,7 @@ function Tasks() {
                   value={taskForm.name}
                 />
                 <TextInput
+                  disabled={Boolean(editingTask)}
                   id="task-namespace-input"
                   labelText="命名空间 (Namespace)"
                   onChange={e =>

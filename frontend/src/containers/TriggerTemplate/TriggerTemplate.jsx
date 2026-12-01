@@ -58,7 +58,7 @@ export /* istanbul ignore next */ function TriggerTemplateContainer() {
   const {
     data: triggerTemplate,
     error,
-    isFetching
+    isLoading: isFetching
   } = useTriggerTemplate({
     name: resourceName,
     namespace

@@ -1,2 +1,2 @@
-* text=auto eol=lf
+*.sh text=auto eol=lf
 go.sum linguist-generated=true

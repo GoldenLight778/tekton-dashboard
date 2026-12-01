@@ -43,18 +43,23 @@ export function PlatformNamespaces() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
 
-  const fetchNamespaces = async (isManual = false) => {
+  const fetchNamespaces = async (isManual = false, silent = false) => {
     try {
       if (isManual) {
         setRefreshing(true);
-      } else {
+      } else if (!silent) {
         setLoading(true);
       }
       setError(null);
       const list = await getK8sNamespaces();
-      setNamespaces(Array.isArray(list) ? list : []);
+      const safeList = Array.isArray(list) ? list : [];
+      setNamespaces(prev =>
+        JSON.stringify(prev) === JSON.stringify(safeList) ? prev : safeList
+      );
     } catch (err) {
-      setError(err.message || '加载 Kubernetes 集群命名空间列表失败');
+      if (!silent) {
+        setError(err.message || '加载 Kubernetes 集群命名空间列表失败');
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -62,7 +67,16 @@ export function PlatformNamespaces() {
   };
 
   useEffect(() => {
-    fetchNamespaces(false);
+    fetchNamespaces(false, false);
+    const timer = setInterval(() => {
+      fetchNamespaces(false, true);
+    }, 10000);
+    const onGlobalRefresh = () => fetchNamespaces(true, false);
+    window.addEventListener('tkn-manual-refresh', onGlobalRefresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('tkn-manual-refresh', onGlobalRefresh);
+    };
   }, []);
 
   const handleActivateNamespace = name => {

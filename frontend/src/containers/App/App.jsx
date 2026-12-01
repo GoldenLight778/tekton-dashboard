@@ -221,20 +221,7 @@ export function App() {
   const [lang, setLang] = useState(() => getLocale());
   const [hasToken, setHasToken] = useState(() => !!getToken());
 
-  useEffect(() => {
-    const handleLocaleChange = () => {
-      setLang(getLocale());
-    };
-    const handleAuthChange = () => {
-      setHasToken(!!getToken());
-    };
-    window.addEventListener('tkn-locale-change', handleLocaleChange);
-    window.addEventListener('tkn-auth-change', handleAuthChange);
-    return () => {
-      window.removeEventListener('tkn-locale-change', handleLocaleChange);
-      window.removeEventListener('tkn-auth-change', handleAuthChange);
-    };
-  }, []);
+  const queryClient = useQueryClient();
 
   const {
     isFetching: isFetchingProperties,
@@ -245,6 +232,23 @@ export function App() {
   const [selectedNamespace, setSelectedNamespace] = useState(
     tenantNamespaces[0] || ALL_NAMESPACES
   );
+
+  useEffect(() => {
+    const handleLocaleChange = () => {
+      setLang(getLocale());
+    };
+    const handleAuthChange = () => {
+      setHasToken(!!getToken());
+      setSelectedNamespace(tenantNamespaces[0] || ALL_NAMESPACES);
+      queryClient.invalidateQueries();
+    };
+    window.addEventListener('tkn-locale-change', handleLocaleChange);
+    window.addEventListener('tkn-auth-change', handleAuthChange);
+    return () => {
+      window.removeEventListener('tkn-locale-change', handleLocaleChange);
+      window.removeEventListener('tkn-auth-change', handleAuthChange);
+    };
+  }, [queryClient, JSON.stringify(tenantNamespaces)]);
 
   const {
     data: messages,
@@ -263,8 +267,6 @@ export function App() {
     { namespace: tenantNamespaces[0] || ALL_NAMESPACES },
     { enabled: !isFetchingConfig && hasToken }
   );
-
-  const queryClient = useQueryClient();
 
   useNamespaces({
     enabled: !isFetchingConfig && !tenantNamespaces.length && hasToken

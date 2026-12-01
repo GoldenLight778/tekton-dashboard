@@ -42,7 +42,7 @@ import {
 import { ALL_NAMESPACES, urls } from '@tektoncd/dashboard-utils';
 
 import { useSelectedNamespace } from '../../api';
-import { getDashboardMetrics, usePermissions } from '../../api/platform';
+import { getDashboardMetrics, getToken, usePermissions } from '../../api/platform';
 
 export function PlatformDashboard() {
   const intl = useIntl();
@@ -116,20 +116,24 @@ export function PlatformDashboard() {
     };
   }, []);
 
-  const fetchMetrics = async (isManual = false) => {
+  const fetchMetrics = async (isManual = false, silent = false) => {
     try {
       if (isManual) {
         setRefreshing(true);
-      } else {
+      } else if (!silent) {
         setLoading(true);
       }
       setError(null);
       const data = await getDashboardMetrics(selectedNamespace);
-      setMetrics(data);
-    } catch (err) {
-      setError(
-        err.message || t('platform.error.fetchMetrics', '加载大盘指标度量失败')
+      setMetrics(prev =>
+        JSON.stringify(prev) === JSON.stringify(data) ? prev : data
       );
+    } catch (err) {
+      if (!silent) {
+        setError(
+          err.message || t('platform.error.fetchMetrics', '加载大盘指标度量失败')
+        );
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -137,7 +141,20 @@ export function PlatformDashboard() {
   };
 
   useEffect(() => {
-    fetchMetrics(false);
+    if (!getToken()) {
+      setLoading(false);
+      return undefined;
+    }
+    fetchMetrics(false, false);
+    const timer = setInterval(() => {
+      fetchMetrics(false, true);
+    }, 10000);
+    const onGlobalRefresh = () => fetchMetrics(true, false);
+    window.addEventListener('tkn-manual-refresh', onGlobalRefresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('tkn-manual-refresh', onGlobalRefresh);
+    };
   }, [selectedNamespace]);
 
   const getStatusPill = status => {

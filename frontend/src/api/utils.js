@@ -252,6 +252,9 @@ export function useCollection({ group, kind, params, queryConfig, version }) {
   const { disableWebSocket, ...reactQueryConfig } = queryConfig || {};
   const query = useQuery({
     queryKey: [group, version, kind, params].filter(Boolean),
+    refetchInterval: 10000,
+    refetchOnWindowFocus: true,
+    staleTime: 2000,
     ...reactQueryConfig
   });
 
@@ -287,6 +290,9 @@ export function useResource({
   const { disableWebSocket, ...reactQueryConfig } = queryConfig;
   const query = useQuery({
     queryKey: [group, version, kind, params].filter(Boolean),
+    refetchInterval: 10000,
+    refetchOnWindowFocus: true,
+    staleTime: 2000,
     ...reactQueryConfig
   });
 

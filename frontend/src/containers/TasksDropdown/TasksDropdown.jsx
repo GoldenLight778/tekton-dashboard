@@ -27,7 +27,7 @@ function TasksDropdown({
   const { selectedNamespace } = useSelectedNamespace();
   const namespace = namespaceProp || selectedNamespace;
 
-  const { data: tasks = [], isFetching } = useTasks({ namespace });
+  const { data: tasks = [], isLoading: isFetching } = useTasks({ namespace });
 
   const items = tasks.map(task => task.metadata.name);
 

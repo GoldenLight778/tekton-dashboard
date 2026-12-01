@@ -225,7 +225,13 @@ func (s *Server) setupRoutes() {
 			handleWebSocketWatch(c)
 			return
 		}
-		nsList := s.listNamespacesInternal(c.Request.Context(), "admin", "admin")
+		claims := s.extractClaimsFromRequest(c)
+		username, globalRole := "admin", "admin"
+		if claims != nil {
+			username = claims.Username
+			globalRole = claims.Role
+		}
+		nsList := s.listNamespacesInternal(c.Request.Context(), username, globalRole)
 		items := make([]gin.H, 0, len(nsList))
 		for _, n := range nsList {
 			items = append(items, gin.H{
@@ -303,6 +309,13 @@ func (s *Server) setupRoutes() {
 				return
 			}
 
+			// Always enforce user RBAC namespace filtering on /api/v1/namespaces
+			trimmedPath := strings.TrimRight(path, "/")
+			if c.Request.Method == http.MethodGet && trimmedPath == "/api/v1/namespaces" && !isUpgradeRequest(c.Request) {
+				handleNamespaces(c)
+				return
+			}
+
 			// If it's a websocket upgrade: if Tekton CRDs were already detected missing, handle locally
 			if isUpgradeRequest(c.Request) {
 				s.tektonFallbackMu.RLock()
@@ -323,15 +336,23 @@ func (s *Server) setupRoutes() {
 				return
 			}
 
+			filterNS := c.GetBool("k8s_filter_ns_items")
+
 			// Capture response
 			rec := &statusRecorder{
 				ResponseWriter: c.Writer,
 				statusCode:     0,
+				bufferAll:      filterNS,
 			}
 			h.ServeHTTP(rec, c.Request)
 
 			// If cluster returned 404 or 403 (e.g. Tekton CRDs not installed in cluster) and it's a Tekton, Dashboard, or Pod Log route, intercept with fallback
 			if rec.statusCode == http.StatusNotFound || rec.statusCode == http.StatusForbidden {
+				// Clear upstream proxy headers (such as Content-Length) before writing fallback JSON
+				c.Writer.Header().Del("Content-Length")
+				c.Writer.Header().Del("Content-Encoding")
+				c.Writer.Header().Del("Content-Type")
+
 				if strings.HasPrefix(path, "/apis/tekton.dev") ||
 					strings.HasPrefix(path, "/apis/triggers.tekton.dev") ||
 					strings.HasPrefix(path, "/apis/dashboard.tekton.dev") {
@@ -348,6 +369,17 @@ func (s *Server) setupRoutes() {
 				// Otherwise write the original error response
 				c.Writer.WriteHeader(rec.statusCode)
 				_, _ = c.Writer.Write(rec.buf.Bytes())
+				return
+			}
+
+			// Filter cluster-wide list items by user's authorized namespaces when needed
+			if filterNS && rec.buf.Len() > 0 {
+				allowedVal, _ := c.Get("k8s_allowed_ns_set")
+				allowedSet, _ := allowedVal.(map[string]bool)
+				filtered := filterK8sListItemsByNamespace(rec.buf.Bytes(), allowedSet)
+				c.Writer.Header().Del("Content-Length")
+				c.Writer.WriteHeader(rec.statusCode)
+				_, _ = c.Writer.Write(filtered)
 			}
 		}
 	}
@@ -543,23 +575,54 @@ type statusRecorder struct {
 	http.ResponseWriter
 	statusCode int
 	buf        bytes.Buffer
+	bufferAll  bool
 }
 
 func (r *statusRecorder) WriteHeader(code int) {
 	r.statusCode = code
-	if code != http.StatusNotFound && code != http.StatusForbidden {
+	if !r.bufferAll && code != http.StatusNotFound && code != http.StatusForbidden {
 		r.ResponseWriter.WriteHeader(code)
 	}
 }
 
 func (r *statusRecorder) Write(b []byte) (int, error) {
-	if r.statusCode == http.StatusNotFound || r.statusCode == http.StatusForbidden {
+	if r.bufferAll || r.statusCode == http.StatusNotFound || r.statusCode == http.StatusForbidden {
 		return r.buf.Write(b)
 	}
 	if r.statusCode == 0 {
 		r.statusCode = http.StatusOK
 	}
 	return r.ResponseWriter.Write(b)
+}
+
+func filterK8sListItemsByNamespace(raw []byte, allowedSet map[string]bool) []byte {
+	var payload map[string]interface{}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return raw
+	}
+	itemsRaw, ok := payload["items"].([]interface{})
+	if !ok {
+		return raw
+	}
+	filtered := make([]interface{}, 0, len(itemsRaw))
+	for _, it := range itemsRaw {
+		obj, ok := it.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		meta, _ := obj["metadata"].(map[string]interface{})
+		ns, _ := meta["namespace"].(string)
+		// Cluster-scoped resources (empty namespace) or authorized namespaces are kept
+		if ns == "" || allowedSet[ns] {
+			filtered = append(filtered, it)
+		}
+	}
+	payload["items"] = filtered
+	out, err := json.Marshal(payload)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 func (r *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {

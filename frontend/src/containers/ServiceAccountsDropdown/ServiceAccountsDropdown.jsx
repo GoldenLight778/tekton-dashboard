@@ -28,7 +28,7 @@ function ServiceAccountsDropdown({
   const { selectedNamespace } = useSelectedNamespace();
   const namespace = namespaceProp || selectedNamespace;
 
-  const { data: serviceAccounts = [], isFetching } = useServiceAccounts(
+  const { data: serviceAccounts = [], isLoading: isFetching } = useServiceAccounts(
     {
       namespace
     },

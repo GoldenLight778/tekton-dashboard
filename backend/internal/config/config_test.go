@@ -42,8 +42,8 @@ func TestLoadEmbeddedDev(t *testing.T) {
 	if cfg.Datasource != "./data/platform-dev.db" {
 		t.Errorf("expected Datasource './data/platform-dev.db', got '%s'", cfg.Datasource)
 	}
-	if cfg.Kubernetes.Mode != "minikube" {
-		t.Errorf("expected Kubernetes.Mode 'minikube', got '%s'", cfg.Kubernetes.Mode)
+	if cfg.Kubernetes.Mode != "in-cluster" {
+		t.Errorf("expected Kubernetes.Mode 'in-cluster', got '%s'", cfg.Kubernetes.Mode)
 	}
 }
 

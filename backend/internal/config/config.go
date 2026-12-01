@@ -41,7 +41,7 @@ type DatabaseConfig struct {
 
 // KubernetesConfig holds cluster connection modes and credentials
 type KubernetesConfig struct {
-	Mode       string `yaml:"mode"` // minikube | kubeconfig | in-cluster | fake
+	Mode       string `yaml:"mode"` // in-cluster (default, auto-fallbacks to kubeconfig outside pod) | kubeconfig | fake
 	Kubeconfig string `yaml:"kubeconfig"`
 	Context    string `yaml:"context"`
 	Namespace  string `yaml:"namespace"`

@@ -430,6 +430,16 @@ pre.tkn--log {
 // -----------------------------------------------------------------------------
 .tkn--tasks {
   .tkn--task-logs {
+    .#{$prefix}--accordion__item.tkn--step {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .#{$prefix}--accordion__wrapper {
+      inline-size: 100%;
+    }
+
     .#{$prefix}--accordion__heading {
       border-radius: var(--tkn-radius-sm);
       transition: background-color var(--tkn-transition);
@@ -443,6 +453,63 @@ pre.tkn--log {
       font-size: 0.875rem;
       font-weight: 500;
     }
+
+    .#{$prefix}--accordion__content {
+      padding-inline: 1rem;
+      inline-size: 100%;
+
+      pre.tkn--log {
+        inline-size: 100%;
+      }
+    }
+  }
+
+  // Top-and-bottom layout: Task list on top, details & logs below
+  > .#{$prefix}--css-grid {
+    display: flex;
+    flex-direction: column;
+    max-inline-size: 100%;
+    padding-inline: 0;
+  }
+
+  .#{$prefix}--tabs.#{$prefix}--tabs--vertical.tkn--task-list {
+    position: static;
+    inline-size: 100%;
+    max-inline-size: 100%;
+    max-block-size: none;
+    grid-column: 1 / -1;
+    box-shadow: inset 0 -1px $border-subtle;
+    margin-block-end: 0.75rem;
+
+    .#{$prefix}--tab--list-gradient_top,
+    .#{$prefix}--tab--list-gradient_bottom {
+      display: none;
+    }
+
+    .#{$prefix}--tab--list {
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: 0.25rem;
+      inline-size: 100%;
+      overflow: visible;
+    }
+
+    .#{$prefix}--tabs__nav-item.tkn--task {
+      flex: 0 1 auto;
+      min-inline-size: 160px;
+      max-inline-size: 280px;
+    }
+  }
+
+  .#{$prefix}--tabs--vertical ~ .#{$prefix}--tab-content {
+    grid-column: 1 / -1;
+    inline-size: 100%;
+    padding-inline: 0;
+    overflow-y: visible;
+  }
+
+  .tkn--step-details {
+    padding-inline-start: 0;
   }
 }
 

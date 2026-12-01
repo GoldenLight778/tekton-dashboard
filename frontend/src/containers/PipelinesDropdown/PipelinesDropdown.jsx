@@ -28,7 +28,7 @@ function PipelinesDropdown({
   const { selectedNamespace } = useSelectedNamespace();
   const namespace = namespaceProp || selectedNamespace;
 
-  const { data: pipelines = [], isFetching } = usePipelines(
+  const { data: pipelines = [], isLoading: isFetching } = usePipelines(
     {
       namespace
     },

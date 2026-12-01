@@ -62,11 +62,7 @@ function TaskRunLogs({
     <Accordion align="end" className="tkn--task-logs" ordered size="md">
       {steps.map(step => (
         <TaskRunStep
-          expandedSteps={{
-            ...expandedSteps,
-            // automatically expand the step when there's only one
-            ...(steps.length === 1 ? { [step.name]: true } : null)
-          }}
+          expandedSteps={expandedSteps}
           getLogContainer={getLogContainer}
           key={step.name}
           onStepSelected={onStepSelected}

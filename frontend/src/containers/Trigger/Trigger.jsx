@@ -35,7 +35,7 @@ export function TriggerContainer() {
   const {
     data: trigger,
     error,
-    isFetching
+    isLoading: isFetching
   } = useTrigger({
     name,
     namespace

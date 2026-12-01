@@ -37,7 +37,7 @@ export function ClusterTriggerBindingContainer() {
   const {
     data: clusterTriggerBinding,
     error,
-    isFetching
+    isLoading: isFetching
   } = useClusterTriggerBinding({ name });
 
   const headersForParameters = [

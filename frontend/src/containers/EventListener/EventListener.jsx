@@ -38,7 +38,7 @@ export function EventListenerContainer() {
   const {
     data: eventListener,
     error,
-    isFetching
+    isLoading: isFetching
   } = useEventListener({
     name,
     namespace

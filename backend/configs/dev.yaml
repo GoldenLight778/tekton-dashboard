@@ -14,8 +14,8 @@ database:
   conn_max_lifetime: 5m
 
 kubernetes:
-  mode: minikube # minikube | kubeconfig | in-cluster | fake
-  kubeconfig: "" # empty = default ~/.kube/config
-  context: minikube # Minikube cluster context name
+  mode: in-cluster # default: cluster internal apiserver (kubernetes.default.svc), auto-fallbacks to kubeconfig locally
+  kubeconfig: "" # empty = default ~/.kube/config when running outside cluster
+  context: ""
   namespace: default
   insecure: false

@@ -109,7 +109,7 @@ function CustomRun() {
   const {
     data: run,
     error,
-    isFetching
+    isLoading: isFetching
   } = useCustomRun({
     name: resourceName,
     namespace

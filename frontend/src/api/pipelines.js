@@ -11,7 +11,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { deleteRequest, post } from './comms';
+import { deleteRequest, post, put } from './comms';
 import {
   getKubeAPI,
   getTektonPipelinesAPIVersion,
@@ -72,6 +72,23 @@ export function createTektonPipeline({
     version: getTektonPipelinesAPIVersion()
   });
   return post(uri, resource).then(({ body }) => body);
+}
+
+export function updateTektonPipeline({
+  name,
+  namespace = 'default',
+  rawResource
+}) {
+  const targetName = rawResource?.metadata?.name || name;
+  const targetNamespace =
+    rawResource?.metadata?.namespace || namespace || 'default';
+  const uri = getKubeAPI({
+    group: tektonAPIGroup,
+    kind: 'pipelines',
+    params: { name: targetName, namespace: targetNamespace },
+    version: getTektonPipelinesAPIVersion()
+  });
+  return put(uri, rawResource).then(({ body }) => body);
 }
 
 export function deletePipeline({ name, namespace }) {

@@ -18,10 +18,12 @@ import {
   useNavigate,
   useParams
 } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@carbon/react';
 import {
   ChevronDown as ChevronDownIcon,
   Logout as LogoutIcon,
+  Renew as RefreshIcon,
   UserAvatar as UserAvatarIcon
 } from '@carbon/react/icons';
 import { ALL_NAMESPACES, paths, urls } from '@tektoncd/dashboard-utils';
@@ -38,6 +40,7 @@ export default function HeaderBarContent() {
 
   const navigate = useNavigate();
   const params = useParams();
+  const queryClient = useQueryClient();
   const tenantNamespaces = useTenantNamespaces();
 
   const { selectedNamespace: namespace, selectNamespace } =
@@ -46,6 +49,7 @@ export default function HeaderBarContent() {
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [globalRefreshing, setGlobalRefreshing] = useState(false);
   const menuRef = useRef(null);
 
   useEffect(() => {
@@ -55,6 +59,35 @@ export default function HeaderBarContent() {
       selectNamespace(tenantNamespaces[0]);
     }
   }, [params.namespace, JSON.stringify(tenantNamespaces)]);
+
+  useEffect(() => {
+    if (
+      !perm?.isAdmin &&
+      Array.isArray(perm?.allowed_namespaces) &&
+      perm.allowed_namespaces.length > 0 &&
+      !perm.allowed_namespaces.includes(namespace)
+    ) {
+      const fallbackNS = perm.allowed_namespaces[0];
+      selectNamespace(fallbackNS);
+      if (
+        match.handle?.isNamespaced &&
+        params.namespace &&
+        !perm.allowed_namespaces.includes(params.namespace)
+      ) {
+        setPath(
+          generatePath(match.handle.path, {
+            ...params,
+            namespace: fallbackNS
+          })
+        );
+      }
+    }
+  }, [
+    perm?.isAdmin,
+    JSON.stringify(perm?.allowed_namespaces),
+    namespace,
+    params.namespace
+  ]);
 
   useEffect(() => {
     const handleClickOutside = e => {
@@ -123,6 +156,17 @@ export default function HeaderBarContent() {
     navigate('/login', { replace: true });
   };
 
+  const handleGlobalManualRefresh = async () => {
+    if (globalRefreshing) return;
+    setGlobalRefreshing(true);
+    try {
+      window.dispatchEvent(new CustomEvent('tkn-manual-refresh'));
+      await queryClient.invalidateQueries();
+    } finally {
+      setTimeout(() => setGlobalRefreshing(false), 450);
+    }
+  };
+
   return (
     <div className="tkn--header-bar-right">
       <NamespacesDropdown
@@ -133,6 +177,17 @@ export default function HeaderBarContent() {
         size="sm"
         titleText=""
       />
+      <button
+        aria-label="手动刷新数据"
+        className={`tkn--header-refresh-btn ${globalRefreshing ? 'is-spinning-icon' : ''}`}
+        disabled={globalRefreshing}
+        onClick={handleGlobalManualRefresh}
+        title="立即刷新集群数据"
+        type="button"
+      >
+        <RefreshIcon size={15} />
+        <span>{globalRefreshing ? '刷新中' : '刷新'}</span>
+      </button>
       <LanguageSwitcher />
 
       {/* Compact User Dropdown Menu */}
