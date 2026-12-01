@@ -1,19 +1,71 @@
 package logger
 
 import (
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
-const timeFormatMillis = "2006-01-02T15:04:05.000Z07:00"
+const (
+	timeFormatMillis = "2006-01-02T15:04:05.000Z07:00"
+	dateFormatFile   = "2006-1-2"
+	defaultLogDir    = "logs"
+)
+
+type dailyFileWriter struct {
+	mu          sync.Mutex
+	dir         string
+	nowFn       func() time.Time
+	currentDate string
+	file        *os.File
+}
+
+func newDailyFileWriter(dir string, nowFn func() time.Time) *dailyFileWriter {
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	return &dailyFileWriter{
+		dir:   dir,
+		nowFn: nowFn,
+	}
+}
+
+func (w *dailyFileWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	today := w.nowFn().Format(dateFormatFile)
+	if w.file == nil || w.currentDate != today {
+		if err := os.MkdirAll(w.dir, 0755); err != nil {
+			return 0, err
+		}
+		if w.file != nil {
+			_ = w.file.Close()
+			w.file = nil
+		}
+		filename := filepath.Join(w.dir, fmt.Sprintf("server_%s.log", today))
+		f, err := os.OpenFile(filename, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+		if err != nil {
+			return 0, err
+		}
+		w.file = f
+		w.currentDate = today
+	}
+
+	return w.file.Write(p)
+}
 
 // New creates a structured *slog.Logger configured by log level and environment.
-// It outputs JSON structured logs to stdout and sets the created logger as slog's default.
+// It outputs JSON structured logs to both stdout and daily-rotated files in logs/ (server_YYYY-M-D.log),
+// and sets the created logger as slog's default.
 func New(level, env string) *slog.Logger {
-	return newWithWriter(os.Stdout, level, env)
+	fw := newDailyFileWriter(defaultLogDir, time.Now)
+	return newWithWriter(io.MultiWriter(os.Stdout, fw), level, env)
 }
 
 func newWithWriter(w io.Writer, level, env string) *slog.Logger {
