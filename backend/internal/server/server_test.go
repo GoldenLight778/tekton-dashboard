@@ -7,9 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"go.uber.org/zap"
-
 	"devops-platform/internal/config"
+	"devops-platform/internal/logger"
 	"devops-platform/internal/repository"
 )
 
@@ -20,14 +19,13 @@ func setupTestServer(t *testing.T) *Server {
 		JWTSecret: "test-jwt-secret-key-12345",
 		SecretKey: "0123456789abcdef0123456789abcdef",
 	}
-	logger := zap.NewNop()
 
-	db, err := repository.InitDB(":memory:", logger)
+	db, err := repository.InitDB(":memory:", logger.Nop())
 	if err != nil {
 		t.Fatalf("failed to init in-memory db: %v", err)
 	}
 
-	srv, err := New(cfg, logger, db)
+	srv, err := New(cfg, logger.Nop(), db)
 	if err != nil {
 		t.Fatalf("failed to create server: %v", err)
 	}

@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
-	"go.uber.org/zap"
 
 	"devops-platform/internal/crypto"
 	"devops-platform/internal/repository"
@@ -32,7 +32,7 @@ type CredentialService struct {
 	projectRepo repository.ProjectRepository
 	auditRepo   repository.AuditRepository
 	secretKey   []byte
-	logger      *zap.Logger
+	logger      *slog.Logger
 }
 
 // NewCredentialService creates a new CredentialService
@@ -41,7 +41,7 @@ func NewCredentialService(
 	projectRepo repository.ProjectRepository,
 	auditRepo repository.AuditRepository,
 	secretKey string,
-	logger *zap.Logger,
+	logger *slog.Logger,
 ) *CredentialService {
 	return &CredentialService{
 		credRepo:    credRepo,
@@ -109,10 +109,10 @@ func (s *CredentialService) CreateCredential(ctx context.Context, userID, ip, pr
 	})
 
 	s.logger.Info("credential created",
-		zap.String("id", cred.ID),
-		zap.String("project_id", projectID),
-		zap.String("name", name),
-		zap.String("type", credType),
+		slog.String("id", cred.ID),
+		slog.String("project_id", projectID),
+		slog.String("name", name),
+		slog.String("type", credType),
 	)
 
 	return cred, nil
@@ -168,8 +168,8 @@ func (s *CredentialService) DeleteCredential(ctx context.Context, userID, ip, id
 	})
 
 	s.logger.Info("credential deleted",
-		zap.String("id", id),
-		zap.String("name", cred.Name),
+		slog.String("id", id),
+		slog.String("name", cred.Name),
 	)
 
 	return nil

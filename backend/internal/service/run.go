@@ -3,10 +3,10 @@ package service
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
-	"go.uber.org/zap"
 
 	"devops-platform/internal/compiler"
 	"devops-platform/internal/executor"
@@ -19,11 +19,11 @@ type RunService struct {
 	pipelineRepo repository.PipelineRepository
 	auditRepo    repository.AuditRepository
 	exec         executor.Executor
-	logger       *zap.Logger
+	logger       *slog.Logger
 }
 
 // NewRunService creates a new RunService
-func NewRunService(runRepo repository.PipelineRunRepository, pipelineRepo repository.PipelineRepository, auditRepo repository.AuditRepository, exec executor.Executor, logger *zap.Logger) *RunService {
+func NewRunService(runRepo repository.PipelineRunRepository, pipelineRepo repository.PipelineRepository, auditRepo repository.AuditRepository, exec executor.Executor, logger *slog.Logger) *RunService {
 	return &RunService{
 		runRepo:      runRepo,
 		pipelineRepo: pipelineRepo,

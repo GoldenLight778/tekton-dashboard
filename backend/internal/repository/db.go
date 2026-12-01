@@ -3,6 +3,7 @@ package repository
 import (
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +12,6 @@ import (
 	_ "github.com/go-sql-driver/mysql" // MySQL driver
 	_ "github.com/lib/pq"              // PostgreSQL driver
 	"github.com/pressly/goose/v3"
-	"go.uber.org/zap"
 	_ "modernc.org/sqlite" // pure Go SQLite driver
 
 	platformdb "devops-platform/db"
@@ -29,7 +29,7 @@ type DBConfig struct {
 
 // InitDBFromConfig initializes the database (SQLite, MySQL, or PostgreSQL), configures connection pools,
 // and runs dialect-appropriate goose migrations.
-func InitDBFromConfig(cfg DBConfig, logger *zap.Logger) (*sql.DB, error) {
+func InitDBFromConfig(cfg DBConfig, logger *slog.Logger) (*sql.DB, error) {
 	driver := strings.ToLower(cfg.Driver)
 	if driver == "" || driver == "sqlite3" {
 		driver = "sqlite"
@@ -68,8 +68,8 @@ func InitDBFromConfig(cfg DBConfig, logger *zap.Logger) (*sql.DB, error) {
 	}
 
 	logger.Info("opening database",
-		zap.String("driver", sqlDriver),
-		zap.String("datasource", maskDSN(dsn)),
+		slog.String("driver", sqlDriver),
+		slog.String("datasource", maskDSN(dsn)),
 	)
 
 	db, err := sql.Open(sqlDriver, dsn)
@@ -114,13 +114,13 @@ func InitDBFromConfig(cfg DBConfig, logger *zap.Logger) (*sql.DB, error) {
 		}
 		for _, pragma := range pragmas {
 			if _, err := db.Exec(pragma); err != nil {
-				logger.Warn("failed to set pragma", zap.String("pragma", pragma), zap.Error(err))
+				logger.Warn("failed to set pragma", slog.String("pragma", pragma), slog.Any("error", err))
 			}
 		}
 	}
 
 	// Run embedded migrations via goose
-	logger.Info("running database migrations...", zap.String("dialect", dialect), zap.String("dir", migrationDir))
+	logger.Info("running database migrations...", slog.String("dialect", dialect), slog.String("dir", migrationDir))
 	goose.SetBaseFS(platformdb.MigrationsFS)
 	if err := goose.SetDialect(dialect); err != nil {
 		db.Close()
@@ -137,12 +137,12 @@ func InitDBFromConfig(cfg DBConfig, logger *zap.Logger) (*sql.DB, error) {
 		}
 	}
 
-	logger.Info("database migrations applied successfully", zap.String("dialect", dialect))
+	logger.Info("database migrations applied successfully", slog.String("dialect", dialect))
 	return db, nil
 }
 
 // InitDB preserves backwards compatibility, initializing SQLite
-func InitDB(dbPath string, logger *zap.Logger) (*sql.DB, error) {
+func InitDB(dbPath string, logger *slog.Logger) (*sql.DB, error) {
 	return InitDBFromConfig(DBConfig{
 		Driver:     "sqlite",
 		Datasource: dbPath,

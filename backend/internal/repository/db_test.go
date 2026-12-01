@@ -3,12 +3,11 @@ package repository
 import (
 	"testing"
 
-	"go.uber.org/zap"
+	"devops-platform/internal/logger"
 )
 
 func TestInitDBMemory(t *testing.T) {
-	logger := zap.NewNop()
-	db, err := InitDB(":memory:", logger)
+	db, err := InitDB(":memory:", logger.Nop())
 	if err != nil {
 		t.Fatalf("InitDB failed: %v", err)
 	}

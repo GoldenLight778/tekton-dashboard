@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
-	"go.uber.org/zap"
 
 	"devops-platform/internal/repository"
 )
@@ -20,11 +20,11 @@ var (
 type ProjectService struct {
 	projectRepo repository.ProjectRepository
 	auditRepo   repository.AuditRepository
-	logger      *zap.Logger
+	logger      *slog.Logger
 }
 
 // NewProjectService creates a new ProjectService
-func NewProjectService(projectRepo repository.ProjectRepository, auditRepo repository.AuditRepository, logger *zap.Logger) *ProjectService {
+func NewProjectService(projectRepo repository.ProjectRepository, auditRepo repository.AuditRepository, logger *slog.Logger) *ProjectService {
 	return &ProjectService{
 		projectRepo: projectRepo,
 		auditRepo:   auditRepo,

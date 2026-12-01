@@ -3,9 +3,9 @@ package executor
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
-	"go.uber.org/zap"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -29,7 +29,7 @@ type K8sExecutor struct {
 	clientset    *kubernetes.Clientset
 	namespace    string
 	updateStatus StatusUpdateFunc
-	logger       *zap.Logger
+	logger       *slog.Logger
 }
 
 // NewK8sExecutor creates a new K8sExecutor connected to a live Kubernetes cluster
@@ -38,7 +38,7 @@ func NewK8sExecutor(
 	cs *kubernetes.Clientset,
 	namespace string,
 	updateStatus StatusUpdateFunc,
-	logger *zap.Logger,
+	logger *slog.Logger,
 ) *K8sExecutor {
 	if namespace == "" {
 		namespace = "default"
@@ -99,7 +99,7 @@ func (e *K8sExecutor) Submit(ctx context.Context, run *repository.PipelineRun, s
 
 	created, err := e.dynClient.Resource(pipelineRunGVR).Namespace(e.namespace).Create(ctx, obj, metav1.CreateOptions{})
 	if err != nil {
-		e.logger.Error("failed to submit PipelineRun to Kubernetes", zap.Error(err), zap.String("name", k8sName))
+		e.logger.Error("failed to submit PipelineRun to Kubernetes", slog.Any("error", err), slog.String("name", k8sName))
 		return "", fmt.Errorf("failed to submit PipelineRun to Kubernetes: %w", err)
 	}
 
@@ -109,8 +109,8 @@ func (e *K8sExecutor) Submit(ctx context.Context, run *repository.PipelineRun, s
 	}
 
 	e.logger.Info("successfully submitted PipelineRun to Kubernetes",
-		zap.String("name", created.GetName()),
-		zap.String("namespace", e.namespace),
+		slog.String("name", created.GetName()),
+		slog.String("namespace", e.namespace),
 	)
 	return created.GetName(), nil
 }
@@ -129,7 +129,7 @@ func (e *K8sExecutor) Cancel(ctx context.Context, namespace, runName string) err
 		metav1.PatchOptions{},
 	)
 	if err != nil {
-		e.logger.Error("failed to cancel PipelineRun", zap.String("name", runName), zap.Error(err))
+		e.logger.Error("failed to cancel PipelineRun", slog.String("name", runName), slog.Any("error", err))
 		return fmt.Errorf("failed to cancel PipelineRun in Kubernetes: %w", err)
 	}
 	return nil

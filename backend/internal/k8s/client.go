@@ -3,11 +3,11 @@ package k8s
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"go.uber.org/zap"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -33,7 +33,7 @@ type ClientBundle struct {
 // BuildClientBundle constructs a *ClientBundle connecting directly to Kubernetes API Server.
 // By default it uses the cluster internal API Server domain (in-cluster ServiceAccount),
 // and smoothly falls back to KUBECONFIG when running outside a Pod.
-func BuildClientBundle(cfg config.KubernetesConfig, logger *zap.Logger) (*ClientBundle, error) {
+func BuildClientBundle(cfg config.KubernetesConfig, logger *slog.Logger) (*ClientBundle, error) {
 	mode := strings.ToLower(strings.TrimSpace(cfg.Mode))
 	if mode == "fake" {
 		logger.Info("Kubernetes mode is 'fake', using offline simulation")
@@ -62,7 +62,7 @@ func BuildClientBundle(cfg config.KubernetesConfig, logger *zap.Logger) (*Client
 					restConfig, err = clientConfig.ClientConfig()
 					if err == nil {
 						resolvedMode = "kubeconfig"
-						logger.Info("In-cluster config unavailable locally, connected via kubeconfig", zap.String("kubeconfig", kubeconfigPath))
+						logger.Info("In-cluster config unavailable locally, connected via kubeconfig", slog.String("kubeconfig", kubeconfigPath))
 					}
 				}
 			}
@@ -87,7 +87,7 @@ func BuildClientBundle(cfg config.KubernetesConfig, logger *zap.Logger) (*Client
 			return nil, fmt.Errorf("failed to build kubeconfig client: %w", err)
 		}
 		resolvedMode = "kubeconfig"
-		logger.Info("Connected to Kubernetes API server via kubeconfig", zap.String("kubeconfig", kubeconfigPath))
+		logger.Info("Connected to Kubernetes API server via kubeconfig", slog.String("kubeconfig", kubeconfigPath))
 	}
 
 	if cfg.Insecure {

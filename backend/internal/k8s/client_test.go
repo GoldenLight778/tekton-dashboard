@@ -6,44 +6,43 @@ import (
 	"path/filepath"
 	"testing"
 
-	"go.uber.org/zap"
-
 	"devops-platform/internal/config"
+	"devops-platform/internal/logger"
 )
 
 func TestBuildClientBundleFake(t *testing.T) {
-	logger := zap.NewNop()
+	l := logger.Nop()
 	bundle, err := BuildClientBundle(config.KubernetesConfig{
 		Mode: "fake",
-	}, logger)
+	}, l)
 	if !errors.Is(err, ErrFakeMode) {
 		t.Fatalf("expected ErrFakeMode, got err=%v, bundle=%v", err, bundle)
 	}
 }
 
 func TestBuildClientBundleUnsupported(t *testing.T) {
-	logger := zap.NewNop()
+	l := logger.Nop()
 	_, err := BuildClientBundle(config.KubernetesConfig{
 		Mode: "unknown-mode",
-	}, logger)
+	}, l)
 	if err == nil {
 		t.Fatal("expected error for unsupported mode, got nil")
 	}
 }
 
 func TestBuildClientBundleKubeconfigMissing(t *testing.T) {
-	logger := zap.NewNop()
+	l := logger.Nop()
 	_, err := BuildClientBundle(config.KubernetesConfig{
 		Mode:       "kubeconfig",
 		Kubeconfig: filepath.Join(t.TempDir(), "nonexistent-config"),
-	}, logger)
+	}, l)
 	if err == nil {
 		t.Fatal("expected error for missing kubeconfig file, got nil")
 	}
 }
 
 func TestBuildClientBundleWithValidKubeconfigFile(t *testing.T) {
-	logger := zap.NewNop()
+	l := logger.Nop()
 	tmpDir := t.TempDir()
 	kcPath := filepath.Join(tmpDir, "test-kubeconfig")
 	kcContent := `apiVersion: v1
@@ -72,7 +71,7 @@ users:
 		Mode:       "kubeconfig",
 		Kubeconfig: kcPath,
 		Namespace:  "custom-ns",
-	}, logger)
+	}, l)
 	if err != nil {
 		t.Fatalf("BuildClientBundle failed: %v", err)
 	}

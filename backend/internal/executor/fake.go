@@ -3,10 +3,9 @@ package executor
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
-
-	"go.uber.org/zap"
 
 	"devops-platform/internal/compiler"
 	"devops-platform/internal/repository"
@@ -23,11 +22,11 @@ type FakeExecutor struct {
 	cancelled    map[string]bool
 	finished     map[string]bool
 	updateStatus StatusUpdateFunc
-	logger       *zap.Logger
+	logger       *slog.Logger
 }
 
 // NewFakeExecutor creates a new FakeExecutor instance
-func NewFakeExecutor(updateStatus StatusUpdateFunc, logger *zap.Logger) *FakeExecutor {
+func NewFakeExecutor(updateStatus StatusUpdateFunc, logger *slog.Logger) *FakeExecutor {
 	return &FakeExecutor{
 		logsMap:      make(map[string][]string),
 		subscribers:  make(map[string][]chan string),
@@ -40,7 +39,7 @@ func NewFakeExecutor(updateStatus StatusUpdateFunc, logger *zap.Logger) *FakeExe
 
 func (e *FakeExecutor) Submit(ctx context.Context, run *repository.PipelineRun, spec *compiler.PipelineSpec) (string, error) {
 	k8sName := fmt.Sprintf("%s-fake-run", run.ID[:8])
-	e.logger.Info("submitting pipeline to FakeExecutor", zap.String("run_id", run.ID), zap.String("k8s_name", k8sName))
+	e.logger.Info("submitting pipeline to FakeExecutor", slog.String("run_id", run.ID), slog.String("k8s_name", k8sName))
 
 	e.mu.Lock()
 	e.finished[k8sName] = false

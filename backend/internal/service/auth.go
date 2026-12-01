@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
-	"go.uber.org/zap"
 
 	"devops-platform/internal/crypto"
 	"devops-platform/internal/repository"
@@ -21,11 +21,11 @@ var (
 type AuthService struct {
 	userRepo  repository.UserRepository
 	jwtSecret string
-	logger    *zap.Logger
+	logger    *slog.Logger
 }
 
 // NewAuthService creates a new AuthService
-func NewAuthService(userRepo repository.UserRepository, jwtSecret string, logger *zap.Logger) *AuthService {
+func NewAuthService(userRepo repository.UserRepository, jwtSecret string, logger *slog.Logger) *AuthService {
 	return &AuthService{
 		userRepo:  userRepo,
 		jwtSecret: jwtSecret,

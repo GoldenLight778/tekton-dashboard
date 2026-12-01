@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -20,7 +21,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"go.uber.org/zap"
 
 	"devops-platform/internal/api"
 	"devops-platform/internal/config"
@@ -34,7 +34,7 @@ import (
 // Server encapsulates the HTTP server, routing, and dependencies
 type Server struct {
 	cfg        *config.Config
-	logger     *zap.Logger
+	logger     *slog.Logger
 	db         *sql.DB
 	router     *gin.Engine
 	httpServer *http.Server
@@ -62,7 +62,7 @@ type Server struct {
 }
 
 // New creates a new Server instance with initialized dependencies
-func New(cfg *config.Config, logger *zap.Logger, db *sql.DB) (*Server, error) {
+func New(cfg *config.Config, logger *slog.Logger, db *sql.DB) (*Server, error) {
 	if cfg.LogLevel != "debug" {
 		gin.SetMode(gin.ReleaseMode)
 	}
@@ -72,6 +72,29 @@ func New(cfg *config.Config, logger *zap.Logger, db *sql.DB) (*Server, error) {
 
 	r := gin.New()
 	r.Use(gin.Recovery())
+	if logger != nil {
+		r.Use(func(c *gin.Context) {
+			start := time.Now()
+			path := c.Request.URL.Path
+			c.Next()
+			status := c.Writer.Status()
+			latencyMs := time.Since(start).Milliseconds()
+			attrs := []any{
+				slog.String("method", c.Request.Method),
+				slog.String("path", path),
+				slog.Int("status", status),
+				slog.Int64("latency_ms", latencyMs),
+				slog.String("client_ip", c.ClientIP()),
+			}
+			if status >= http.StatusInternalServerError {
+				logger.Error("http request", attrs...)
+			} else if status >= http.StatusBadRequest {
+				logger.Warn("http request", attrs...)
+			} else {
+				logger.Info("http request", attrs...)
+			}
+		})
+	}
 
 	// Initialize repositories with dialect driver
 	dbDriver := cfg.Database.Driver
@@ -104,13 +127,13 @@ func New(cfg *config.Config, logger *zap.Logger, db *sql.DB) (*Server, error) {
 		pipelineExecutor = executor.NewK8sExecutor(bundle.Dynamic, bundle.Clientset, bundle.Namespace, updateStatus, logger)
 		proxy, pErr := pkgrouter.NewProxyHandler(bundle.RestConfig, 30*time.Second)
 		if pErr != nil {
-			logger.Warn("failed to initialize K8s API proxy handler, falling back to mock APIs", zap.Error(pErr))
+			logger.Warn("failed to initialize K8s API proxy handler, falling back to mock APIs", slog.Any("error", pErr))
 		} else {
 			k8sProxyHandler = proxy
-			logger.Info("K8s API reverse proxy initialized successfully", zap.String("mode", bundle.Mode), zap.String("namespace", bundle.Namespace))
+			logger.Info("K8s API reverse proxy initialized successfully", slog.String("mode", bundle.Mode), slog.String("namespace", bundle.Namespace))
 		}
 	} else {
-		logger.Info("Using FakeExecutor for pipeline runs", zap.String("mode", cfg.Kubernetes.Mode))
+		logger.Info("Using FakeExecutor for pipeline runs", slog.String("mode", cfg.Kubernetes.Mode))
 		pipelineExecutor = executor.NewFakeExecutor(updateStatus, logger)
 	}
 
@@ -171,7 +194,7 @@ func (s *Server) setupRoutes() {
 	})
 
 	// Tekton Dashboard properties endpoint to prevent frontend config loading errors
-	s.router.GET("/v1/properties", func(c *gin.Context) {
+	handleProperties := func(c *gin.Context) {
 		k8sMode := s.cfg.Kubernetes.Mode
 		if k8sMode == "" {
 			k8sMode = "fake"
@@ -202,7 +225,8 @@ func (s *Server) setupRoutes() {
 			"TenantNamespaces":   []string{},
 			"StreamLogs":         true,
 		})
-	})
+	}
+	s.router.GET("/v1/properties", handleProperties)
 
 	// 2. Kubernetes and Tekton Proxy or Fallback Mocks
 	handleExtensions := func(c *gin.Context) {
@@ -258,6 +282,10 @@ func (s *Server) setupRoutes() {
 	}
 
 	handleCoreV1Fallback := func(c *gin.Context) {
+		if strings.TrimRight(c.Request.URL.Path, "/") == "/api/v1/properties" {
+			handleProperties(c)
+			return
+		}
 		if isUpgradeRequest(c.Request) {
 			handleWebSocketWatch(c)
 			return
@@ -302,6 +330,15 @@ func (s *Server) setupRoutes() {
 	wrapProxy := func(h http.Handler) gin.HandlerFunc {
 		return func(c *gin.Context) {
 			path := c.Request.URL.Path
+			if strings.HasPrefix(path, "/api/apis/") || path == "/api/apis" {
+				path = strings.TrimPrefix(path, "/api")
+				c.Request.URL.Path = path
+			}
+
+			if strings.TrimRight(path, "/") == "/api/v1/properties" {
+				handleProperties(c)
+				return
+			}
 
 			// Always handle extensions locally without forwarding to K8s
 			if strings.HasPrefix(path, "/apis/dashboard.tekton.dev") {
@@ -388,18 +425,27 @@ func (s *Server) setupRoutes() {
 		proxyHandler := wrapProxy(s.k8sProxy)
 		s.router.Any("/api/v1/*filepath", proxyHandler)
 		s.router.Any("/apis/*filepath", proxyHandler)
+		s.router.Any("/api/apis/*filepath", proxyHandler)
 	} else {
 		// Mock responses when running in fake mode or when cluster is offline
 		s.router.Any("/api/v1/*filepath", handleCoreV1Fallback)
-		s.router.Any("/apis/*filepath", func(c *gin.Context) {
+		apisFallback := func(c *gin.Context) {
+			if strings.HasPrefix(c.Request.URL.Path, "/api/apis/") || c.Request.URL.Path == "/api/apis" {
+				c.Request.URL.Path = strings.TrimPrefix(c.Request.URL.Path, "/api")
+			}
 			if !s.sanitizeAndPrepareK8sProxy(c) {
 				return
 			}
 			s.synthesizeTektonResponse(c, c.Request.URL.Path)
-		})
+		}
+		s.router.Any("/apis/*filepath", apisFallback)
+		s.router.Any("/api/apis/*filepath", apisFallback)
 	}
 
 	s.router.Any("/apis", func(c *gin.Context) {
+		s.synthesizeTektonResponse(c, "/apis")
+	})
+	s.router.Any("/api/apis", func(c *gin.Context) {
 		s.synthesizeTektonResponse(c, "/apis")
 	})
 
@@ -505,7 +551,7 @@ func (s *Server) setupStaticAndSPA() {
 	}
 
 	if distDir != "" {
-		s.logger.Info("serving frontend static assets from directory", zap.String("dir", distDir))
+		s.logger.Info("serving frontend static assets from directory", slog.String("dir", distDir))
 
 		// Serve static assets directory
 		s.router.Static("/assets", filepath.Join(distDir, "assets"))
@@ -546,11 +592,12 @@ func (s *Server) Start() error {
 		IdleTimeout:  120 * time.Second,
 	}
 
-	s.logger.Info("platform server starting", zap.String("addr", s.cfg.Addr))
+	s.logger.Info("platform server starting", slog.String("addr", s.cfg.Addr))
 
 	go func() {
 		if err := s.httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			s.logger.Fatal("http server listen failed", zap.Error(err))
+			s.logger.Error("http server listen failed", slog.Any("error", err))
+			os.Exit(1)
 		}
 	}()
 

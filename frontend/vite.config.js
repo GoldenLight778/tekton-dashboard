@@ -50,10 +50,29 @@ export default defineConfig(({ mode }) => ({
   base: './',
   build: {
     // Relative to outDir
-    assetsDir: '.',
+    assetsDir: 'assets',
     // Relative to the root
     outDir: 'dist',
-    target: 'es2022'
+    target: 'es2022',
+    rolldownOptions: {
+      output: {
+        entryFileNames: 'assets/js/[name]-[hash].js',
+        chunkFileNames: 'assets/js/[name]-[hash].js',
+        assetFileNames: assetInfo => {
+          const name = assetInfo.names?.[0] || assetInfo.name || '';
+          if (/\.(woff2?|ttf|eot|otf)$/i.test(name)) {
+            return 'assets/fonts/[name]-[hash][extname]';
+          }
+          if (/\.(png|jpe?g|gif|svg|ico|webp)$/i.test(name)) {
+            return 'assets/images/[name]-[hash][extname]';
+          }
+          if (/\.css$/i.test(name)) {
+            return 'assets/css/[name]-[hash][extname]';
+          }
+          return 'assets/[name]-[hash][extname]';
+        }
+      }
+    }
   },
   css: {
     devSourcemap: true,

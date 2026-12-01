@@ -2,8 +2,7 @@ package service
 
 import (
 	"context"
-
-	"go.uber.org/zap"
+	"log/slog"
 
 	"devops-platform/internal/repository"
 )
@@ -11,11 +10,11 @@ import (
 // MetricsService handles retrieval and computation of platform metrics
 type MetricsService struct {
 	metricsRepo repository.MetricsRepository
-	logger      *zap.Logger
+	logger      *slog.Logger
 }
 
 // NewMetricsService creates a new MetricsService
-func NewMetricsService(metricsRepo repository.MetricsRepository, logger *zap.Logger) *MetricsService {
+func NewMetricsService(metricsRepo repository.MetricsRepository, logger *slog.Logger) *MetricsService {
 	return &MetricsService{
 		metricsRepo: metricsRepo,
 		logger:      logger,

@@ -4,15 +4,15 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 	"time"
 
-	"go.uber.org/zap"
-
 	"devops-platform/internal/config"
+	"devops-platform/internal/logger"
 	"devops-platform/internal/repository"
 	"devops-platform/internal/server"
 )
@@ -43,29 +43,24 @@ func main() {
 		return
 	}
 
-	// Initialize logger
-	var logger *zap.Logger
-	var err error
+	// Initialize structured slog logger
+	logLevel := "info"
 	if *envFlag == "dev" {
-		logger, err = zap.NewDevelopment()
-	} else {
-		logger, err = zap.NewProduction()
+		logLevel = "debug"
 	}
-	if err != nil {
-		panic(err)
-	}
-	defer logger.Sync()
+	log := logger.New(logLevel, *envFlag)
 
-	logger.Info("starting devops platform",
-		zap.String("version", version),
-		zap.String("active_env", config.ActiveEnv(*envFlag)),
-		zap.String("compile_env", config.CompileEnv),
+	log.Info("starting devops platform",
+		slog.String("version", version),
+		slog.String("active_env", config.ActiveEnv(*envFlag)),
+		slog.String("compile_env", config.CompileEnv),
 	)
 
 	// Load configuration
 	cfg, err := config.LoadWithFile(*envFlag, *configFlag)
 	if err != nil {
-		logger.Fatal("failed to load configuration", zap.Error(err))
+		log.Error("failed to load configuration", slog.Any("error", err))
+		os.Exit(1)
 	}
 
 	// Apply CLI overrides if present
@@ -95,30 +90,36 @@ func main() {
 		cfg.Kubernetes.Mode = *k8sModeFlag
 	}
 
-	logger.Info("configuration loaded",
-		zap.String("env", cfg.App.Env),
-		zap.String("addr", cfg.App.Addr),
-		zap.String("db_driver", cfg.Database.Driver),
-		zap.String("datasource", maskDatasource(cfg.Database.Datasource)),
-		zap.String("k8s_mode", cfg.Kubernetes.Mode),
+	// Re-initialize logger with loaded config log_level
+	log = logger.New(cfg.LogLevel, cfg.App.Env)
+
+	log.Info("configuration loaded",
+		slog.String("env", cfg.App.Env),
+		slog.String("addr", cfg.App.Addr),
+		slog.String("db_driver", cfg.Database.Driver),
+		slog.String("datasource", maskDatasource(cfg.Database.Datasource)),
+		slog.String("k8s_mode", cfg.Kubernetes.Mode),
 	)
 
 	// Initialize database with dialect-aware migrations and pooling
-	db, err := repository.InitDBFromConfig(cfg.ToDBConfig(), logger)
+	db, err := repository.InitDBFromConfig(cfg.ToDBConfig(), log)
 	if err != nil {
-		logger.Fatal("failed to initialize database", zap.Error(err))
+		log.Error("failed to initialize database", slog.Any("error", err))
+		os.Exit(1)
 	}
 	defer db.Close()
 
 	// Initialize Gin server
-	srv, err := server.New(cfg, logger, db)
+	srv, err := server.New(cfg, log, db)
 	if err != nil {
-		logger.Fatal("failed to initialize server", zap.Error(err))
+		log.Error("failed to initialize server", slog.Any("error", err))
+		os.Exit(1)
 	}
 
 	// Start HTTP server
 	if err := srv.Start(); err != nil {
-		logger.Fatal("failed to start server", zap.Error(err))
+		log.Error("failed to start server", slog.Any("error", err))
+		os.Exit(1)
 	}
 
 	// Wait for interrupt signal for graceful shutdown
@@ -126,16 +127,16 @@ func main() {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 
-	logger.Info("shutting down platform...")
+	log.Info("shutting down platform...")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	if err := srv.Stop(ctx); err != nil {
-		logger.Error("server forced shutdown error", zap.Error(err))
+		log.Error("server forced shutdown error", slog.Any("error", err))
 	}
 
-	logger.Info("platform stopped cleanly")
+	log.Info("platform stopped cleanly")
 }
 
 func maskDatasource(dsn string) string {

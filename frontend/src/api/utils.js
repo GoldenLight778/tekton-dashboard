@@ -69,7 +69,7 @@ export function getKubeAPI({
 
   return [
     isWebSocket ? apiRoot.replace('http', 'ws') : apiRoot,
-    group === 'core' ? `/api/${version}/` : `/apis/${group}/${version}/`,
+    group === 'core' ? `/api/${version}/` : `/api/apis/${group}/${version}/`,
     namespace && namespace !== ALL_NAMESPACES
       ? `namespaces/${encodeURIComponent(namespace)}/`
       : '',

@@ -5,16 +5,15 @@ import (
 	"testing"
 	"time"
 
-	"go.uber.org/zap"
+	"devops-platform/internal/logger"
 )
 
 func TestAllRepositories(t *testing.T) {
 	ctx := context.Background()
-	logger := zap.NewNop()
 	db, err := InitDBFromConfig(DBConfig{
 		Driver: "sqlite",
 		DSN:    ":memory:",
-	}, logger)
+	}, logger.Nop())
 	if err != nil {
 		t.Fatalf("InitDBFromConfig failed: %v", err)
 	}

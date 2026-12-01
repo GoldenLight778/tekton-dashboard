@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
-	"go.uber.org/zap"
 
 	"devops-platform/internal/repository"
 )
@@ -22,11 +22,11 @@ type PipelineService struct {
 	pipelineRepo repository.PipelineRepository
 	projectRepo  repository.ProjectRepository
 	auditRepo    repository.AuditRepository
-	logger       *zap.Logger
+	logger       *slog.Logger
 }
 
 // NewPipelineService creates a new PipelineService
-func NewPipelineService(pipelineRepo repository.PipelineRepository, projectRepo repository.ProjectRepository, auditRepo repository.AuditRepository, logger *zap.Logger) *PipelineService {
+func NewPipelineService(pipelineRepo repository.PipelineRepository, projectRepo repository.ProjectRepository, auditRepo repository.AuditRepository, logger *slog.Logger) *PipelineService {
 	return &PipelineService{
 		pipelineRepo: pipelineRepo,
 		projectRepo:  projectRepo,

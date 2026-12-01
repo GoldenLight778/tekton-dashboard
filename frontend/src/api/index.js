@@ -55,7 +55,7 @@ export function useCustomResources(
 }
 
 export async function getInstallProperties() {
-  const uri = `${getAPIRoot({ isDashboardAPI: true })}/v1/properties`;
+  const uri = `${getAPIRoot({ isDashboardAPI: true })}/api/v1/properties`;
   let data;
   try {
     data = await get(uri);
@@ -274,7 +274,7 @@ export function importResources({
 export function getAPIResource({ group, kind, version }) {
   const uri = [
     apiRoot,
-    group === 'core' ? `/api/${version}` : `/apis/${group}/${version}`
+    group === 'core' ? `/api/${version}` : `/api/apis/${group}/${version}`
   ].join('');
 
   return get(uri).then(
