@@ -113,7 +113,7 @@ function SideNav({ expanded, showKubernetesResources = false }) {
           title={t('platform.nav.workspace', '工作台')}
         >
           <SideNavMenuItem {...getMenuItemProps('/platform/dashboard')}>
-            {t('platform.nav.overview', '平台大盘')}
+            {t('platform.nav.overview', 'Tekton 概览')}
           </SideNavMenuItem>
           <SideNavMenuItem {...getMenuItemProps('/platform/namespaces')}>
             {t('platform.nav.namespaces', '命名空间 (Namespaces)')}

@@ -42,7 +42,7 @@ lint-frontend:
 	npm --prefix frontend run lint
 
 run-backend:
-	cd backend && go run -tags $(TAG) ./cmd/platform -env $(ENV)
+	cd backend && go run -tags $(TAG) ./cmd/dashboard -env $(ENV)
 
 build-backend: build-backend-windows
 
@@ -56,11 +56,11 @@ build-backend-test:
 	$(MAKE) build-backend ENV=test
 
 build-backend-windows:
-	cd backend && set CGO_ENABLED=0&& set GOOS=windows&& set GOARCH=amd64&& go build -tags $(TAG) -ldflags "$(LDFLAGS)" -o bin/platform-windows-amd64.exe ./cmd/platform
-	@cd backend && copy /Y bin\platform-windows-amd64.exe bin\platform.exe >nul 2>&1 || exit 0
+	cd backend && set CGO_ENABLED=0&& set GOOS=windows&& set GOARCH=amd64&& go build -tags $(TAG) -ldflags "$(LDFLAGS)" -o bin/dashboard-windows-amd64.exe ./cmd/dashboard
+	@cd backend && copy /Y bin\dashboard-windows-amd64.exe bin\dashboard.exe >nul 2>&1 || exit 0
 
 build-backend-linux:
-	cd backend && set CGO_ENABLED=0&& set GOOS=linux&& set GOARCH=amd64&& go build -tags $(TAG) -ldflags "$(LDFLAGS)" -o bin/platform-linux-amd64 ./cmd/platform
+	cd backend && set CGO_ENABLED=0&& set GOOS=linux&& set GOARCH=amd64&& go build -tags $(TAG) -ldflags "$(LDFLAGS)" -o bin/dashboard-linux-amd64 ./cmd/dashboard
 
 build-backend-all: build-backend-windows build-backend-linux
 

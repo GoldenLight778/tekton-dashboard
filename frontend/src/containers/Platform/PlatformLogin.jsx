@@ -63,8 +63,8 @@ export function PlatformLogin() {
           <div className="login-logo-box">
             <TektonLogo />
           </div>
-          <h1>Tekton DevOps 平台</h1>
-          <p>请输入平台账号与密码登录</p>
+          <h1>Tekton Dashboard</h1>
+          <p>请输入账号与密码登录</p>
         </div>
 
         {error && (

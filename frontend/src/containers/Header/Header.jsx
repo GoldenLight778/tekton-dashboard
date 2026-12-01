@@ -71,13 +71,13 @@ function Header({
       <HeaderName
         prefix={intl.formatMessage({
           id: 'dashboard.header.prefix',
-          defaultMessage: 'DevOps'
+          defaultMessage: 'Tekton'
         })}
         {...headerNameProps}
       >
         {intl.formatMessage({
           id: 'dashboard.header.platformName',
-          defaultMessage: '自动化交付平台'
+          defaultMessage: 'Dashboard'
         })}
       </HeaderName>
       <HeaderGlobalBar>{children}</HeaderGlobalBar>

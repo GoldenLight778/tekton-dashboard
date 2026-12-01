@@ -57,7 +57,7 @@ func GenerateExtendedToken(claims Claims, secret string, duration time.Duration)
 	claims.RegisteredClaims = jwt.RegisteredClaims{
 		ExpiresAt: jwt.NewNumericDate(time.Now().Add(duration)),
 		IssuedAt:  jwt.NewNumericDate(time.Now()),
-		Issuer:    "devops-platform",
+		Issuer:    "tekton-dashboard",
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)

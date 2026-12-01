@@ -1238,7 +1238,7 @@ func (s *Server) sanitizeAndPrepareK8sProxy(c *gin.Context) bool {
 				"status":     "Failure",
 				"reason":     "Forbidden",
 				"code":       http.StatusForbidden,
-				"message":    "职责边界限制: Kubernetes Namespace 仅由集群管理员在 K8s 平台创建与维护，DevOps 平台仅提供只读展示",
+				"message":    "职责边界限制: Kubernetes Namespace 仅由集群管理员在 Kubernetes 集群中创建与维护，Tekton Dashboard 仅提供只读展示",
 			})
 			c.Abort()
 			return false

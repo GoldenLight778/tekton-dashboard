@@ -62,20 +62,20 @@ try {
     $env:CGO_ENABLED = "0"
 
     if ($Target -eq "windows" -or $Target -eq "all") {
-        Write-Host "  -> Building Windows amd64 binary (platform-windows-amd64.exe)..." -ForegroundColor Gray
+        Write-Host "  -> Building Windows amd64 binary (dashboard-windows-amd64.exe)..." -ForegroundColor Gray
         $env:GOOS = "windows"
         $env:GOARCH = "amd64"
-        go build -tags $BuildTag -ldflags $LdFlags -o "bin/platform-windows-amd64.exe" ./cmd/platform
-        Copy-Item -Path "bin/platform-windows-amd64.exe" -Destination "bin/platform.exe" -Force
-        Write-Host "     [OK] Built: backend/bin/platform.exe" -ForegroundColor Green
+        go build -tags $BuildTag -ldflags $LdFlags -o "bin/dashboard-windows-amd64.exe" ./cmd/dashboard
+        Copy-Item -Path "bin/dashboard-windows-amd64.exe" -Destination "bin/dashboard.exe" -Force
+        Write-Host "     [OK] Built: backend/bin/dashboard.exe" -ForegroundColor Green
     }
 
     if ($Target -eq "linux" -or $Target -eq "all") {
-        Write-Host "  -> Cross-compiling Linux amd64 binary (platform-linux-amd64)..." -ForegroundColor Gray
+        Write-Host "  -> Cross-compiling Linux amd64 binary (dashboard-linux-amd64)..." -ForegroundColor Gray
         $env:GOOS = "linux"
         $env:GOARCH = "amd64"
-        go build -tags $BuildTag -ldflags $LdFlags -o "bin/platform-linux-amd64" ./cmd/platform
-        Write-Host "     [OK] Built: backend/bin/platform-linux-amd64" -ForegroundColor Green
+        go build -tags $BuildTag -ldflags $LdFlags -o "bin/dashboard-linux-amd64" ./cmd/dashboard
+        Write-Host "     [OK] Built: backend/bin/dashboard-linux-amd64" -ForegroundColor Green
     }
 } finally {
     Pop-Location

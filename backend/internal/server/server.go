@@ -592,7 +592,7 @@ func (s *Server) Start() error {
 		IdleTimeout:  120 * time.Second,
 	}
 
-	s.logger.Info("platform server starting", slog.String("addr", s.cfg.Addr))
+	s.logger.Info("tekton dashboard server starting", slog.String("addr", s.cfg.Addr))
 
 	go func() {
 		if err := s.httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -606,7 +606,7 @@ func (s *Server) Start() error {
 
 // Stop gracefully shuts down the server
 func (s *Server) Stop(ctx context.Context) error {
-	s.logger.Info("shutting down platform server...")
+	s.logger.Info("shutting down tekton dashboard server...")
 	if s.httpServer != nil {
 		return s.httpServer.Shutdown(ctx)
 	}
