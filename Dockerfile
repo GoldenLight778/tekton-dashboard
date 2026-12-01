@@ -2,6 +2,8 @@
 FROM node:26-alpine AS frontend-builder
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json ./
+COPY frontend/packages/components/package.json ./packages/components/package.json
+COPY frontend/packages/utils/package.json ./packages/utils/package.json
 RUN npm install --registry=https://registry.npmmirror.com
 COPY frontend/ ./
 RUN npm run build
