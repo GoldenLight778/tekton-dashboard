@@ -1,0 +1,14 @@
+# Default Kubernetes Runtime Configuration (main)
+app:
+  env: ${APP_ENV:-main}
+  addr: ${APP_ADDR:-:8080}
+  log_level: ${LOG_LEVEL:-info}
+  jwt_secret: ${JWT_SECRET:-tekton-dashboard-jwt-secret}
+  secret_key: ${SECRET_KEY:-0123456789abcdef0123456789abcdef}
+
+database:
+  driver: ${DB_DRIVER:-sqlite}
+  datasource: ${DB_DATASOURCE:-/tekton-dashboard/data/tekton-dashboard.db}
+  max_open_conns: 100
+  max_idle_conns: 20
+  conn_max_lifetime: 15m

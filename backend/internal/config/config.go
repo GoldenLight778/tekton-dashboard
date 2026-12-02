@@ -67,12 +67,15 @@ type Config struct {
 
 // ActiveEnv returns the determined active environment based on precedence:
 // 1. Explicit override passed as parameter
-// 2. PLATFORM_ENV environment variable
+// 2. APP_ENV / PLATFORM_ENV environment variable
 // 3. BuildEnv (-ldflags)
-// 4. CompileEnv (//go:build tags)
+// 4. CompileEnv (defaults to "main", or "dev" with -tags dev)
 func ActiveEnv(override ...string) string {
 	if len(override) > 0 && strings.TrimSpace(override[0]) != "" {
 		return strings.TrimSpace(override[0])
+	}
+	if env := strings.TrimSpace(os.Getenv("APP_ENV")); env != "" {
+		return env
 	}
 	if env := strings.TrimSpace(os.Getenv("PLATFORM_ENV")); env != "" {
 		return env
@@ -108,13 +111,13 @@ func LoadWithFile(envName, customFilePath string) (*Config, error) {
 		embeddedName := fmt.Sprintf("%s.yaml", targetEnv)
 		data, err := configs.ConfigFS.ReadFile(embeddedName)
 		if err != nil {
-			// fallback to dev.yaml if specified env doesn't exist in embedded
-			fallbackData, fbErr := configs.ConfigFS.ReadFile("dev.yaml")
+			// fallback to main.yaml if specified env doesn't exist in embedded
+			fallbackData, fbErr := configs.ConfigFS.ReadFile("main.yaml")
 			if fbErr != nil {
 				return nil, fmt.Errorf("failed to load embedded config for env '%s': %w", targetEnv, err)
 			}
 			rawData = fallbackData
-			configOrigin = fmt.Sprintf("embedded:dev.yaml (fallback from %s)", targetEnv)
+			configOrigin = fmt.Sprintf("embedded:main.yaml (fallback from %s)", targetEnv)
 		} else {
 			rawData = data
 			configOrigin = fmt.Sprintf("embedded:%s", embeddedName)
@@ -135,6 +138,18 @@ func LoadWithFile(envName, customFilePath string) (*Config, error) {
 	}
 	if cfg.Database.DSN == "" && cfg.Database.Datasource != "" {
 		cfg.Database.DSN = cfg.Database.Datasource
+	}
+
+	// Default Kubernetes connection settings (always in-cluster first, auto-fallback to kubeconfig locally)
+	if cfg.Kubernetes.Mode == "" {
+		cfg.Kubernetes.Mode = "in-cluster"
+	}
+	if cfg.Kubernetes.Namespace == "" {
+		if ns := strings.TrimSpace(os.Getenv("INSTALLED_NAMESPACE")); ns != "" {
+			cfg.Kubernetes.Namespace = ns
+		} else {
+			cfg.Kubernetes.Namespace = "tekton-pipelines"
+		}
 	}
 
 	// Environment variable overrides (higher priority than file)
@@ -193,35 +208,42 @@ func expandEnvVars(raw string) string {
 }
 
 func applyEnvOverrides(cfg *Config) {
-	if v := os.Getenv("PLATFORM_ADDR"); v != "" {
+	if v := os.Getenv("APP_ADDR"); v != "" {
+		cfg.App.Addr = v
+	} else if v := os.Getenv("PLATFORM_ADDR"); v != "" {
 		cfg.App.Addr = v
 	}
-	if v := os.Getenv("PLATFORM_LOG_LEVEL"); v != "" {
+	if v := os.Getenv("LOG_LEVEL"); v != "" {
+		cfg.App.LogLevel = v
+	} else if v := os.Getenv("PLATFORM_LOG_LEVEL"); v != "" {
 		cfg.App.LogLevel = v
 	}
-	if v := os.Getenv("PLATFORM_JWT_SECRET"); v != "" {
+	if v := os.Getenv("JWT_SECRET"); v != "" {
+		cfg.App.JWTSecret = v
+	} else if v := os.Getenv("PLATFORM_JWT_SECRET"); v != "" {
 		cfg.App.JWTSecret = v
 	}
-	if v := os.Getenv("PLATFORM_SECRET_KEY"); v != "" {
+	if v := os.Getenv("SECRET_KEY"); v != "" {
+		cfg.App.SecretKey = v
+	} else if v := os.Getenv("PLATFORM_SECRET_KEY"); v != "" {
 		cfg.App.SecretKey = v
 	}
-	if v := os.Getenv("PLATFORM_DB_DRIVER"); v != "" {
+	if v := os.Getenv("DB_DRIVER"); v != "" {
+		cfg.Database.Driver = v
+	} else if v := os.Getenv("PLATFORM_DB_DRIVER"); v != "" {
 		cfg.Database.Driver = v
 	}
-	if v := os.Getenv("PLATFORM_DATASOURCE"); v != "" {
+	if v := os.Getenv("DB_DATASOURCE"); v != "" {
+		cfg.Database.Datasource = v
+		cfg.Database.DSN = v
+	} else if v := os.Getenv("PLATFORM_DATASOURCE"); v != "" {
 		cfg.Database.Datasource = v
 		cfg.Database.DSN = v
 	} else if v := os.Getenv("PLATFORM_DB_DSN"); v != "" {
 		cfg.Database.Datasource = v
 		cfg.Database.DSN = v
 	}
-	if v := os.Getenv("PLATFORM_K8S_MODE"); v != "" {
-		cfg.Kubernetes.Mode = v
-	}
-	if v := os.Getenv("PLATFORM_KUBECONFIG"); v != "" {
-		cfg.Kubernetes.Kubeconfig = v
-	}
-	if v := os.Getenv("PLATFORM_K8S_NAMESPACE"); v != "" {
+	if v := os.Getenv("INSTALLED_NAMESPACE"); v != "" {
 		cfg.Kubernetes.Namespace = v
 	}
 }

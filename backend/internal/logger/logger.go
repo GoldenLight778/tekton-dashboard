@@ -9,6 +9,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/go-logr/logr"
+	"k8s.io/klog/v2"
 )
 
 const (
@@ -62,10 +65,13 @@ func (w *dailyFileWriter) Write(p []byte) (int, error) {
 
 // New creates a structured *slog.Logger configured by log level and environment.
 // It outputs JSON structured logs to both stdout and daily-rotated files in logs/ (server_YYYY-M-D.log),
-// and sets the created logger as slog's default.
+// and sets the created logger as the default for both slog and klog.
 func New(level, env string) *slog.Logger {
 	fw := newDailyFileWriter(defaultLogDir, time.Now)
-	return newWithWriter(io.MultiWriter(os.Stdout, fw), level, env)
+	l := newWithWriter(io.MultiWriter(os.Stdout, fw), level, env)
+	slog.SetDefault(l)
+	klog.SetLogger(logr.FromSlogHandler(l.Handler()))
+	return l
 }
 
 func newWithWriter(w io.Writer, level, env string) *slog.Logger {

@@ -27,5 +27,10 @@ RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories
 COPY conf/nginx.conf /etc/nginx/nginx.conf
 COPY conf/tekton-dashboard.conf /etc/nginx/conf.d/tekton-dashboard.conf
 COPY conf/supervisord.conf /etc/supervisord.conf
-EXPOSE 80
+RUN addgroup -g 10001 -S app && \
+    adduser -u 10001 -S -G app app && \
+    mkdir -p /tekton-dashboard/data /tekton-dashboard/logs /var/log/nginx /var/lib/nginx && \
+    chown -R 10001:10001 /tekton-dashboard /app /usr/share/nginx/html /var/log/nginx /var/lib/nginx
+USER 10001:10001
+EXPOSE 8081
 CMD ["supervisord", "-c", "/etc/supervisord.conf"]

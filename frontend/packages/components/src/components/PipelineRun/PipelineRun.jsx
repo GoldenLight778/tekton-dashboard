@@ -64,6 +64,7 @@ export default /* istanbul ignore next */ function PipelineRun({
   selectedTaskRunName,
   showLogLevels,
   showLogTimestamps,
+  runSwitcher = null,
   taskRuns,
   tasks,
   triggerHeader,
@@ -332,6 +333,7 @@ export default /* istanbul ignore next */ function PipelineRun({
         loading={loading}
         message={pipelineRunStatusMessage}
         runName={pipelineRunName}
+        runSwitcher={runSwitcher}
         reason={pipelineRunReason}
         status={pipelineRunStatus}
         triggerHeader={triggerHeader}

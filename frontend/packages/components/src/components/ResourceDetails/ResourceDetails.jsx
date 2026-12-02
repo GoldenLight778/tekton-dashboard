@@ -37,6 +37,7 @@ const defaults = {
 const ResourceDetails = ({
   actions = null,
   additionalMetadata = null,
+  additionalTabs = [],
   children = null,
   error = null,
   loading,
@@ -64,7 +65,8 @@ const ResourceDetails = ({
     );
   }
 
-  let selectedTabIndex = tabs.indexOf(view);
+  const allTabs = [...tabs, ...additionalTabs.map(t => t.id)];
+  let selectedTabIndex = allTabs.indexOf(view);
   if (selectedTabIndex === -1) {
     selectedTabIndex = 0;
   }
@@ -83,7 +85,7 @@ const ResourceDetails = ({
         {actions}
       </div>
       <Tabs
-        onChange={event => onViewChange(tabs[event.selectedIndex])}
+        onChange={event => onViewChange(allTabs[event.selectedIndex])}
         selectedIndex={selectedTabIndex}
       >
         <TabList
@@ -101,6 +103,9 @@ const ResourceDetails = ({
             })}
           </Tab>
           <Tab>YAML</Tab>
+          {additionalTabs.map(t => (
+            <Tab key={t.id}>{t.label}</Tab>
+          ))}
         </TabList>
         <TabPanels>
           <TabPanel>
@@ -181,6 +186,11 @@ const ResourceDetails = ({
               <ViewYAML enableSyntaxHighlighting resource={resource} />
             )}
           </TabPanel>
+          {additionalTabs.map((t, idx) => (
+            <TabPanel key={t.id}>
+              {selectedTabIndex === idx + tabs.length && t.content}
+            </TabPanel>
+          ))}
         </TabPanels>
       </Tabs>
     </div>
@@ -190,6 +200,13 @@ const ResourceDetails = ({
 ResourceDetails.propTypes = {
   actions: PropTypes.node,
   additionalMetadata: PropTypes.node,
+  additionalTabs: PropTypes.arrayOf(
+    PropTypes.shape({
+      id: PropTypes.string.isRequired,
+      label: PropTypes.node.isRequired,
+      content: PropTypes.node
+    })
+  ),
   children: PropTypes.node,
   error: PropTypes.oneOfType([PropTypes.string, PropTypes.shape({})]),
   onViewChange: PropTypes.func,

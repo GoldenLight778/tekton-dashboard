@@ -46,9 +46,11 @@ import {
   usePod,
   useSelectedNamespace,
   useTask,
-  useTaskRun
+  useTaskRun,
+  useTaskRuns
 } from '../../api';
 import NotFound from '../NotFound';
+import RunSwitcher from '../../components/RunSwitcher';
 import StepLogToolbar from '../StepLogToolbar';
 import {
   getLogLevels,
@@ -131,6 +133,8 @@ export function TaskRunContainer({
     name,
     namespace
   });
+
+  const { data: allTaskRuns = [] } = useTaskRuns({ namespace });
 
   const { data: task, isLoading: isLoadingTask } = useTask(
     {
@@ -502,6 +506,14 @@ export function TaskRunContainer({
         message={taskRunStatusMessage}
         reason={taskRunStatusReason}
         runName={taskRun.metadata.name}
+        runSwitcher={
+          <RunSwitcher
+            currentName={taskRun.metadata.name}
+            kind="TaskRun"
+            namespace={namespace}
+            runs={allTaskRuns}
+          />
+        }
         status={succeeded}
       >
         {runActions.length ? (

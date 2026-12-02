@@ -14,7 +14,7 @@ limitations under the License.
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { useIntl } from 'react-intl';
-import { Button } from '@carbon/react';
+import { Button, Search } from '@carbon/react';
 import {
   DeleteModal,
   StatusFilterDropdown,
@@ -74,6 +74,7 @@ function TaskRuns() {
   const [toBeDeleted, setToBeDeleted] = useState([]);
   const [toBeStopped, setToBeStopped] = useState([]);
   const [cancelSelection, setCancelSelection] = useState(null);
+  const [nameSearch, setNameSearch] = useState('');
 
   const isReadOnly = useIsReadOnly();
 
@@ -428,12 +429,35 @@ function TaskRuns() {
         error={getError()}
         filters={filters}
         resources={taskRuns.filter(run => {
-          return runMatchesStatusFilter({ run, statusFilter });
+          if (!runMatchesStatusFilter({ run, statusFilter })) {
+            return false;
+          }
+          const q = nameSearch.trim().toLowerCase();
+          if (!q) return true;
+          const runName = (run.metadata?.name || '').toLowerCase();
+          const refTask = (
+            run.spec?.taskRef?.name ||
+            run.metadata?.labels?.[TASK] ||
+            ''
+          ).toLowerCase();
+          return runName.includes(q) || refTask.includes(q);
         })}
         title=""
       >
         {({ resources }) => (
           <>
+            <div style={{ marginBottom: '12px', maxWidth: '380px' }}>
+              <Search
+                closeButtonLabelText="清除筛选"
+                id={generateId('taskrun-search-')}
+                labelText="按任务或执行名称筛选"
+                onChange={e => setNameSearch(e.target.value)}
+                onClear={() => setNameSearch('')}
+                placeholder="按执行名称或 Task 名称筛选..."
+                size="md"
+                value={nameSearch}
+              />
+            </div>
             <TaskRunsList
               batchActionButtons={batchActionButtons}
               filters={statusFilters}

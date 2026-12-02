@@ -31,6 +31,7 @@ export default function RunHeader({
   reason,
   resource,
   runName,
+  runSwitcher = null,
   showFailureMessage,
   status,
   triggerHeader,
@@ -87,6 +88,7 @@ export default function RunHeader({
                   <div className="tkn--run-name" title={runName}>
                     {runName}
                   </div>
+                  {runSwitcher}
                   <span className="tkn--status-label" title={message || reason}>
                     <StatusIcon reason={reason} status={status} />
                     <div>{reason}</div>

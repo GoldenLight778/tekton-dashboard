@@ -401,7 +401,7 @@ spec:
     - name: http
       port: 80
       protocol: TCP
-      targetPort: 80
+      targetPort: 8081
   selector:
     app.kubernetes.io/name: dashboard
     app.kubernetes.io/component: dashboard
@@ -439,41 +439,50 @@ spec:
         app: tekton-dashboard
     spec:
       serviceAccountName: tekton-dashboard
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: tekton-dashboard
           image: tekton-dashboard:dev-latest
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
           ports:
             - name: http
-              containerPort: 80
+              containerPort: 8081
               protocol: TCP
           livenessProbe:
             httpGet:
               path: /api/platform/v1/version
-              port: 80
+              port: 8081
             initialDelaySeconds: 10
             periodSeconds: 15
           readinessProbe:
             httpGet:
               path: /api/platform/v1/version
-              port: 80
+              port: 8081
             initialDelaySeconds: 5
             periodSeconds: 10
           env:
-            - name: PLATFORM_ADDR
+            - name: APP_ADDR
               value: ":8080"
-            - name: PLATFORM_LOG_LEVEL
+            - name: LOG_LEVEL
               value: "info"
-            - name: PLATFORM_DB_DRIVER
+            - name: DB_DRIVER
               value: "sqlite"
-            - name: PLATFORM_DATASOURCE
+            - name: DB_DATASOURCE
               value: "/tekton-dashboard/data/tekton-dashboard.db"
-            - name: PLATFORM_K8S_MODE
-              value: "in-cluster"
-            - name: PLATFORM_K8S_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
             - name: INSTALLED_NAMESPACE
               valueFrom:
                 fieldRef:

@@ -686,9 +686,8 @@ func (r *statusRecorder) Flush() {
 }
 
 func isUpgradeRequest(req *http.Request) bool {
-	connection := req.Header.Get("Connection")
 	upgrade := req.Header.Get("Upgrade")
-	return strings.EqualFold(connection, "upgrade") || strings.EqualFold(upgrade, "websocket")
+	return strings.EqualFold(upgrade, "websocket")
 }
 
 func handleWebSocketWatch(c *gin.Context) {

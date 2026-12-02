@@ -16,7 +16,7 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { useIntl } from 'react-intl';
 import { useQueryClient } from '@tanstack/react-query';
-import { Button } from '@carbon/react';
+import { Button, Search } from '@carbon/react';
 import {
   CancelStatusOptions,
   DeleteModal,
@@ -84,6 +84,7 @@ export function PipelineRuns() {
   const [showStopModal, setShowStopModal] = useState(false);
   const [toBeDeleted, setToBeDeleted] = useState([]);
   const [toBeStopped, setToBeStopped] = useState([]);
+  const [nameSearch, setNameSearch] = useState('');
 
   const isReadOnly = useIsReadOnly();
 
@@ -465,15 +466,35 @@ export function PipelineRuns() {
         error={getError()}
         filters={filters}
         resources={pipelineRuns.filter(run => {
-          return runMatchesStatusFilter({
-            run,
-            statusFilter
-          });
+          if (!runMatchesStatusFilter({ run, statusFilter })) {
+            return false;
+          }
+          const q = nameSearch.trim().toLowerCase();
+          if (!q) return true;
+          const runName = (run.metadata?.name || '').toLowerCase();
+          const refPipe = (
+            run.spec?.pipelineRef?.name ||
+            run.metadata?.labels?.[labels.PIPELINE] ||
+            ''
+          ).toLowerCase();
+          return runName.includes(q) || refPipe.includes(q);
         })}
         title=""
       >
         {({ resources }) => (
           <>
+            <div style={{ marginBottom: '12px', maxWidth: '380px' }}>
+              <Search
+                closeButtonLabelText="清除筛选"
+                id={generateId('pipelinerun-search-')}
+                labelText="按流水线或执行名称筛选"
+                onChange={e => setNameSearch(e.target.value)}
+                onClear={() => setNameSearch('')}
+                placeholder="按执行名称或 Pipeline 名称筛选..."
+                size="md"
+                value={nameSearch}
+              />
+            </div>
             <PipelineRunsList
               batchActionButtons={batchActionButtons}
               filters={filtersUI}

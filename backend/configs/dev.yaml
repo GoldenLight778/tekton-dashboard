@@ -1,4 +1,4 @@
-# Development Environment Configuration
+# Development Environment Configuration (Local)
 app:
   env: dev
   addr: ":8080"
@@ -12,10 +12,3 @@ database:
   max_open_conns: 25
   max_idle_conns: 5
   conn_max_lifetime: 5m
-
-kubernetes:
-  mode: in-cluster # default: cluster internal apiserver (kubernetes.default.svc), auto-fallbacks to kubeconfig locally
-  kubeconfig: "" # empty = default ~/.kube/config when running outside cluster
-  context: ""
-  namespace: default
-  insecure: false

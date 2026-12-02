@@ -48,12 +48,14 @@ import {
   useIsReadOnly,
   usePipeline,
   usePipelineRun,
+  usePipelineRuns,
   usePod,
   useTaskRuns,
   useTasks
 } from '../../api';
 import { getLogsRetriever, getViewChangeHandler } from '../../utils';
 import NotFound from '../NotFound';
+import RunSwitcher from '../../components/RunSwitcher';
 import {
   getLogLevels,
   isLogTimestampsEnabled,
@@ -138,6 +140,8 @@ export /* istanbul ignore next */ function PipelineRunContainer({
     error: pipelineRunError,
     isPending: isLoadingPipelineRun
   } = usePipelineRun({ name, namespace });
+
+  const { data: allPipelineRuns = [] } = usePipelineRuns({ namespace });
 
   const {
     data: taskRunsResponse = [],
@@ -564,6 +568,14 @@ export /* istanbul ignore next */ function PipelineRunContainer({
           runActions.length ? (
             <Actions items={runActions} kind="button" resource={pipelineRun} />
           ) : null
+        }
+        runSwitcher={
+          <RunSwitcher
+            currentName={pipelineRun?.metadata?.name || name}
+            kind="PipelineRun"
+            namespace={namespace}
+            runs={allPipelineRuns}
+          />
         }
         selectedRetry={currentRetry}
         selectedStepId={currentSelectedStepId}

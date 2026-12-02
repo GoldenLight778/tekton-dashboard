@@ -11,41 +11,50 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import yaml from '@rollup/plugin-yaml';
 
-const customAPIDomain = process.env.API_DOMAIN;
-
-const proxyConfig = {
-  changeOrigin: !!customAPIDomain,
-  target: customAPIDomain || 'http://localhost:8080',
-  configure: (proxy, _options) => {
-    proxy.on('error', (err, _req, res) => {
-      // Suppress unhandled ECONNREFUSED in Node when backend server is offline
-      if (res && !res.headersSent && typeof res.writeHead === 'function') {
-        res.writeHead(503, {
-          'Content-Type': 'application/json'
-        });
-        res.end(
-          JSON.stringify({
-            code: 50300,
-            message:
-              'DevOps Backend service offline (http://localhost:8080 is unreachable)',
-            details: err.message
-          })
-        );
-      }
-    });
-    proxy.on('proxyReqWs', (_proxyReq, _req, socket) => {
-      socket.on('error', () => {
-        // Suppress websocket unhandled socket errors when backend is offline
+function createProxyConfig(target) {
+  const isCustom = target && target !== 'http://127.0.0.1:8080' && target !== 'http://localhost:8080';
+  return {
+    changeOrigin: isCustom,
+    target,
+    configure: (proxy, _options) => {
+      proxy.on('error', (err, _req, res) => {
+        // Suppress unhandled ECONNREFUSED in Node when backend server is offline
+        if (res && !res.headersSent && typeof res.writeHead === 'function') {
+          res.writeHead(503, {
+            'Content-Type': 'application/json'
+          });
+          res.end(
+            JSON.stringify({
+              code: 50300,
+              message: `Backend service offline (${target} is unreachable)`,
+              details: err.message
+            })
+          );
+        }
       });
-    });
-  }
-};
+      proxy.on('proxyReqWs', (_proxyReq, _req, socket) => {
+        socket.on('error', () => {
+          // Suppress websocket unhandled socket errors when backend is offline
+        });
+      });
+    }
+  };
+}
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const proxyTarget =
+    env.VITE_PROXY_TARGET ||
+    env.VITE_API_BASE_URL ||
+    process.env.API_DOMAIN ||
+    'http://127.0.0.1:8080';
+  const proxyConfig = createProxyConfig(proxyTarget);
+
+  return {
   root: './',
   base: './',
   build: {
@@ -137,4 +146,5 @@ export default defineConfig(({ mode }) => ({
     },
     setupFiles: './config_frontend/setupTests.js'
   }
-}));
+};
+});

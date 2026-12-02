@@ -1,4 +1,4 @@
-//go:build !testenv && !prod
+//go:build dev
 
 package config
 

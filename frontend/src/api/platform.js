@@ -16,7 +16,11 @@ import { handleMockRequest, isMockEnabled } from '../mock';
 
 const TOKEN_KEY = 'devops_platform_token';
 const USER_KEY = 'devops_platform_user';
-const API_BASE = '/api/platform/v1';
+const configuredBase = (import.meta.env?.VITE_API_BASE_URL || '').replace(
+  /\/+$/,
+  ''
+);
+const API_BASE = `${configuredBase}/api/platform/v1`;
 
 export function getToken() {
   try {

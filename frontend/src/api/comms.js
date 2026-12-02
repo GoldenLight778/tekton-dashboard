@@ -31,6 +31,14 @@ export function createWebSocket(url) {
 }
 
 export function getAPIRoot({ isDashboardAPI } = {}) {
+  const configuredBase = (import.meta.env?.VITE_API_BASE_URL || '').replace(
+    /\/+$/,
+    ''
+  );
+  if (configuredBase) {
+    return configuredBase;
+  }
+
   const { host, pathname: originalPathName, protocol } = window.location;
 
   const pathName = isDashboardAPI
