@@ -26,7 +26,6 @@ tekton-dashboard/
 │   ├── internal/           # 核心业务、API、数据仓储与 K8s 交互包
 │   └── bin/                # 编译二进制输出目录
 ├── conf/                   # 容器运行配置 (nginx.conf, tekton-dashboard.conf, supervisord.conf)
-├── build.ps1               # Windows PowerShell 编译脚本 (可选)
 └── docs/                   # 项目完整技术与使用文档
 ```
 

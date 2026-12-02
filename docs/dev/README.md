@@ -34,7 +34,6 @@
 - **`frontend/`**：React 18 前端应用、Carbon UI 组件、TanStack Query 以及共享组件包，构建产物输出至 `frontend/dist`。
 - **`backend/`**：基于 Gin 框架构建的后端核心服务、DSL 编译器、K8s 客户端适配器与多方言数据库访问层，入口位于 `backend/cmd/dashboard`。
 - **`conf/`**：容器运行时的 Nginx 与 Supervisord 配置文件。
-- **`build.ps1`**：Windows PowerShell 编译辅助脚本。
 - **`docs/`**：技术文档与 API 规范。
 
 ---
