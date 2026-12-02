@@ -11,8 +11,7 @@ import (
 
 	_ "github.com/go-sql-driver/mysql" // MySQL driver
 	_ "github.com/lib/pq"              // PostgreSQL driver
-	"github.com/pressly/goose/v3"
-	_ "modernc.org/sqlite" // pure Go SQLite driver
+	_ "modernc.org/sqlite"             // pure Go SQLite driver
 
 	platformdb "devops-platform/db"
 )
@@ -28,7 +27,7 @@ type DBConfig struct {
 }
 
 // InitDBFromConfig initializes the database (SQLite, MySQL, or PostgreSQL), configures connection pools,
-// and runs dialect-appropriate goose migrations.
+// and executes the dialect-appropriate init.sql schema script.
 func InitDBFromConfig(cfg DBConfig, logger *slog.Logger) (*sql.DB, error) {
 	driver := strings.ToLower(cfg.Driver)
 	if driver == "" || driver == "sqlite3" {
@@ -42,13 +41,13 @@ func InitDBFromConfig(cfg DBConfig, logger *slog.Logger) (*sql.DB, error) {
 
 	var sqlDriver string
 	var dialect string
-	var migrationDir string
+	var initScriptPath string
 
 	switch driver {
 	case "sqlite":
 		sqlDriver = "sqlite"
 		dialect = "sqlite3"
-		migrationDir = "migrations/sqlite3"
+		initScriptPath = "init/sqlite3/init.sql"
 		if dsn != ":memory:" && dsn != "" {
 			dir := filepath.Dir(dsn)
 			if dir != "" && dir != "." {
@@ -58,11 +57,11 @@ func InitDBFromConfig(cfg DBConfig, logger *slog.Logger) (*sql.DB, error) {
 	case "mysql":
 		sqlDriver = "mysql"
 		dialect = "mysql"
-		migrationDir = "migrations/mysql"
+		initScriptPath = "init/mysql/init.sql"
 	case "postgres", "postgresql":
 		sqlDriver = "postgres"
 		dialect = "postgres"
-		migrationDir = "migrations/postgres"
+		initScriptPath = "init/postgres/init.sql"
 	default:
 		return nil, fmt.Errorf("unsupported database driver: %s (supported: sqlite, mysql, postgres)", driver)
 	}
@@ -119,26 +118,43 @@ func InitDBFromConfig(cfg DBConfig, logger *slog.Logger) (*sql.DB, error) {
 		}
 	}
 
-	// Run embedded migrations via goose
-	logger.Info("running database migrations...", slog.String("dialect", dialect), slog.String("dir", migrationDir))
-	goose.SetBaseFS(platformdb.MigrationsFS)
-	if err := goose.SetDialect(dialect); err != nil {
+	// Execute embedded init.sql schema script
+	logger.Info("initializing database schema...", slog.String("dialect", dialect), slog.String("script", initScriptPath))
+	rawSQL, err := platformdb.InitFS.ReadFile(initScriptPath)
+	if err != nil {
 		db.Close()
-		return nil, fmt.Errorf("failed to set goose dialect %s: %w", dialect, err)
+		return nil, fmt.Errorf("failed to read embedded init script (%s): %w", initScriptPath, err)
+	}
+	if err := execSQLScript(db, string(rawSQL)); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("failed to execute database init script (%s): %w", initScriptPath, err)
 	}
 
-	goose.SetLogger(goose.NopLogger())
+	logger.Info("database schema initialized successfully", slog.String("dialect", dialect))
+	return db, nil
+}
 
-	if err := goose.Up(db, migrationDir); err != nil {
-		// Fallback to root "migrations" if directory structure is standard
-		if errFallback := goose.Up(db, "migrations"); errFallback != nil {
-			db.Close()
-			return nil, fmt.Errorf("failed to run database migrations (%s): %w", migrationDir, err)
+// execSQLScript splits a SQL script into individual statements and executes them sequentially.
+func execSQLScript(db *sql.DB, script string) error {
+	var cleaned strings.Builder
+	for _, line := range strings.Split(script, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "--") {
+			continue
+		}
+		cleaned.WriteString(line)
+		cleaned.WriteByte('\n')
+	}
+	for _, stmt := range strings.Split(cleaned.String(), ";") {
+		stmt = strings.TrimSpace(stmt)
+		if stmt == "" {
+			continue
+		}
+		if _, err := db.Exec(stmt); err != nil {
+			return fmt.Errorf("statement failed (%s): %w", stmt, err)
 		}
 	}
-
-	logger.Info("database migrations applied successfully", slog.String("dialect", dialect))
-	return db, nil
+	return nil
 }
 
 // InitDB preserves backwards compatibility, initializing SQLite

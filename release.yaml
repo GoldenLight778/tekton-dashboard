@@ -19,16 +19,16 @@
 #   All platform-managed RBAC resources carry the mandatory label:
 #     tekton-devops-dashboard: "true"
 #
-#   1. tekton-devops-admin    -> Maps to DevOps Platform role "平台管理员" (default user: admin)
+#   1. tekton-devops-admin    -> Maps to DevOps Platform role "Platform Admin" (default user: admin)
 #      - Full CRUD across namespaces on Tekton Pipelines, Tasks, Runs, Triggers, Secrets, ServiceAccounts
 #      - Read-only access to cluster Namespaces (Namespaces are created by K8s cluster admins)
 #      - Scoped RBAC management: only allowed to query/create/modify RBAC resources labeled with
 #        `tekton-devops-dashboard: "true"` (enforced by ValidatingAdmissionPolicy + Gateway LabelSelector)
-#   2. tekton-devops-worker   -> Maps to DevOps Platform role "工作人员"
+#   2. tekton-devops-worker   -> Maps to DevOps Platform role "Worker"
 #      - Bound to specific Namespace(s) via RoleBinding (labeled `tekton-devops-dashboard: "true"`)
 #      - Full CRUD & execution on Pipelines, PipelineRuns, Tasks, TaskRuns, Triggers, and Secrets
 #        within authorized Namespace(s)
-#   3. tekton-devops-readonly -> Maps to DevOps Platform role "只读角色"
+#   3. tekton-devops-readonly -> Maps to DevOps Platform role "Read-Only"
 #      - Bound via ClusterRoleBinding or Namespace RoleBinding (labeled `tekton-devops-dashboard: "true"`)
 #      - Read-only (get, list, watch) on Pipelines, Tasks, Runs, Triggers, Pods, and Pod Logs
 # ============================================================================
@@ -135,8 +135,8 @@ roleRef:
   name: tekton-dashboard-gateway
 ---
 # ============================================================================
-# Role 1: 平台管理员 (tekton-devops-admin)
-# Maps to default DevOps Platform user `admin` and users assigned "平台管理员".
+# Role 1: Platform Admin (tekton-devops-admin)
+# Maps to default DevOps Platform user `admin` and users assigned "Platform Admin".
 # Has full Tekton/Triggers/Secret operational permissions across existing
 # namespaces, plus RBAC management strictly scoped to resources carrying the
 # `tekton-devops-dashboard: "true"` label.
@@ -153,8 +153,8 @@ metadata:
     tekton-devops-dashboard: "true"
     rbac.tekton-devops.io/role-type: "admin"
   annotations:
-    rbac.tekton-devops.io/display-name: "平台管理员"
-    rbac.tekton-devops.io/description: "拥有 DevOps 平台所有流水线、任务、触发器、凭据操作权限，以及仅限带有 tekton-devops-dashboard 标签的集群 RBAC 查询、创建与修改权限"
+    rbac.tekton-devops.io/display-name: "Platform Admin"
+    rbac.tekton-devops.io/description: "Full operational permissions for all Pipelines, Tasks, Triggers, and Secrets, plus query/create/modify permissions for cluster RBAC resources labeled with tekton-devops-dashboard"
     rbac.tekton-devops.io/label-selector-scope: "tekton-devops-dashboard=true"
 rules:
   # 1. Read-only cluster Namespaces & Pod execution observability (Namespaces are created by K8s cluster admin)
@@ -223,7 +223,7 @@ roleRef:
   name: tekton-devops-admin
 ---
 # ============================================================================
-# Role 2: 工作人员 (tekton-devops-worker)
+# Role 2: Worker (tekton-devops-worker)
 # Bound to specific Namespace(s) via RoleBinding (with label `tekton-devops-dashboard: "true"`).
 # Grants full operational permissions on Tekton Pipelines, Tasks, Triggers, and
 # Secrets within the assigned Namespace(s).
@@ -240,8 +240,8 @@ metadata:
     tekton-devops-dashboard: "true"
     rbac.tekton-devops.io/role-type: "worker"
   annotations:
-    rbac.tekton-devops.io/display-name: "工作人员"
-    rbac.tekton-devops.io/description: "在指定的一个或多个 K8s Namespace 内拥有 Tekton 流水线、任务、触发器及构建凭据 Secret 的创建、编辑、触发与删除权限"
+    rbac.tekton-devops.io/display-name: "Worker"
+    rbac.tekton-devops.io/description: "Create, edit, trigger, and delete permissions for Tekton Pipelines, Tasks, Triggers, and Secrets within designated Kubernetes Namespace(s)"
 rules:
   - apiGroups: [""]
     resources: ["namespaces", "pods", "pods/log", "events"]
@@ -272,7 +272,7 @@ rules:
     verbs: ["get", "list", "watch"]
 ---
 # ============================================================================
-# Role 3: 只读角色 (tekton-devops-readonly)
+# Role 3: Read-Only (tekton-devops-readonly)
 # Bound via ClusterRoleBinding or Namespace RoleBinding (with label `tekton-devops-dashboard: "true"`).
 # Grants read-only observability on Pipelines, Tasks, Runs, Triggers, and Logs.
 # ============================================================================
@@ -288,8 +288,8 @@ metadata:
     tekton-devops-dashboard: "true"
     rbac.tekton-devops.io/role-type: "readonly"
   annotations:
-    rbac.tekton-devops.io/display-name: "只读角色"
-    rbac.tekton-devops.io/description: "仅具备流水线、任务、执行记录、触发器及容器实时日志的只读查看权限，禁止任何创建、修改或删除操作"
+    rbac.tekton-devops.io/display-name: "Read-Only"
+    rbac.tekton-devops.io/description: "Read-only access to Pipelines, Tasks, Runs, Triggers, and real-time container logs; create, update, and delete operations are prohibited"
 rules:
   - apiGroups: [""]
     resources: ["namespaces", "pods", "pods/log", "events", "serviceaccounts", "configmaps"]
@@ -358,7 +358,7 @@ spec:
          (oldObject == null || (has(oldObject.metadata.labels) &&
           'tekton-devops-dashboard' in oldObject.metadata.labels &&
           oldObject.metadata.labels['tekton-devops-dashboard'] == 'true')))
-      message: "RBAC 权限边界拦截：平台管理员仅允许创建、修改或删除带有 label 'tekton-devops-dashboard: true' 的 RBAC 资源。"
+      message: "RBAC boundary violation: Platform Admin is only allowed to create, update, or delete RBAC resources labeled with 'tekton-devops-dashboard: true'."
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -483,6 +483,10 @@ spec:
               value: "sqlite"
             - name: DB_DATASOURCE
               value: "/tekton-dashboard/data/tekton-dashboard.db"
+            - name: ADMIN_USERNAME
+              value: "admin"
+            - name: ADMIN_PASSWORD
+              value: "admin123"
             - name: INSTALLED_NAMESPACE
               valueFrom:
                 fieldRef:

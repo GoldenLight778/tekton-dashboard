@@ -146,7 +146,7 @@ func New(cfg *config.Config, logger *slog.Logger, db *sql.DB) (*Server, error) {
 	metricsService := service.NewMetricsService(metricsRepo, logger)
 
 	// Ensure default admin user exists
-	if err := authService.EnsureDefaultAdmin(context.Background()); err != nil {
+	if err := authService.EnsureDefaultAdmin(context.Background(), cfg.AdminUsername, cfg.AdminPassword); err != nil {
 		return nil, fmt.Errorf("failed to initialize default admin: %w", err)
 	}
 

@@ -36,6 +36,8 @@ Tekton Dashboard 支持 **单二进制本地运行**、**Docker 单容器部署*
 | `DB_DATASOURCE` | `/data/tekton-dashboard.db` | 数据库连接数据源（文件路径或连接串） | SQLite 必须指向持久化卷路径 |
 | `JWT_SECRET` | 开发默认值 | JWT 登录凭据签名密钥 | **生产环境必须通过安全随机密钥覆盖** |
 | `SECRET_KEY` | 开发默认值 | 凭据管理 AES-256-GCM 32 字节加密主密钥 | **生产环境必须显式注入独立保密密钥** |
+| `ADMIN_USERNAME` | `admin` | 首次启动初始化管理员账号的用户名 | **建议在首次部署时通过环境变量自定义** |
+| `ADMIN_PASSWORD` | `admin123` | 首次启动初始化管理员账号的密码 | **建议在首次部署时通过环境变量或 Secret 自定义** |
 | `INSTALLED_NAMESPACE` | `tekton-pipelines` | Tekton Dashboard 所在命名空间 | 与实际部署命名空间保持一致 |
 
 ---

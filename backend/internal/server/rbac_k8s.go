@@ -456,13 +456,14 @@ func (s *Server) getRoleSubjects(ctx context.Context, roleName, roleType string)
 		})
 	}
 	seenUsers := make(map[string]bool)
+	defaultAdmin := s.defaultAdminUsername()
 	if roleName == RoleNameAdmin || rType == "admin" {
 		subjects = append(subjects, rbacv1.Subject{
 			Kind:     "User",
-			Name:     "admin",
+			Name:     defaultAdmin,
 			APIGroup: "rbac.authorization.k8s.io",
 		})
-		seenUsers["admin"] = true
+		seenUsers[defaultAdmin] = true
 	}
 
 	// Preserve existing User subjects already bound to this role in Kubernetes (important in DB-less mode)
@@ -561,7 +562,7 @@ func (s *Server) reconcileRoleNamespaceBindings(ctx context.Context, roleName, r
 		uRows.Close()
 	}
 	if (roleName == RoleNameAdmin || rType == "admin") && len(assignedUsers) == 0 {
-		assignedUsers = []string{"admin"}
+		assignedUsers = []string{s.defaultAdminUsername()}
 	}
 	_, _ = s.db.ExecContext(ctx, repository.Rebind(s.cfg.Database.Driver,
 		`DELETE FROM k8s_role_bindings WHERE role_name = ?`), roleName)
@@ -2169,7 +2170,7 @@ func (s *Server) handleUpdateRBACUser(c *gin.Context) {
 	} else if req.Role == "" {
 		normRole = normalizeRoleType(targetRoleName)
 	}
-	if u.Username == "admin" {
+	if u.Username == s.defaultAdminUsername() {
 		normRole = "admin"
 		targetRoleName = RoleNameAdmin
 	}
@@ -2256,6 +2257,14 @@ func (s *Server) syncUserRoleBindingsInternal(ctx context.Context, username, rol
 	s.reconcileRoleNamespaceBindings(ctx, roleName, roleType, namespaces)
 }
 
+// defaultAdminUsername returns the configured default admin username (falls back to "admin").
+func (s *Server) defaultAdminUsername() string {
+	if s.cfg != nil && strings.TrimSpace(s.cfg.AdminUsername) != "" {
+		return strings.TrimSpace(s.cfg.AdminUsername)
+	}
+	return "admin"
+}
+
 // handleDeleteRBACUser deletes a user and their associated K8s RoleBindings
 func (s *Server) handleDeleteRBACUser(c *gin.Context) {
 	if !s.requirePlatformAdmin(c) {
@@ -2264,8 +2273,8 @@ func (s *Server) handleDeleteRBACUser(c *gin.Context) {
 	id := strings.TrimSpace(c.Param("id"))
 	u, err := s.authService.GetUserByID(c.Request.Context(), id)
 	if err == nil && u != nil {
-		if u.Username == "admin" {
-			api.Error(c, http.StatusBadRequest, 40003, "默认平台管理员账号 admin 禁止删除")
+		if u.Username == s.defaultAdminUsername() {
+			api.Error(c, http.StatusBadRequest, 40003, fmt.Sprintf("默认平台管理员账号 %s 禁止删除", s.defaultAdminUsername()))
 			return
 		}
 		s.deleteUserK8sBindings(c.Request.Context(), u.Username)

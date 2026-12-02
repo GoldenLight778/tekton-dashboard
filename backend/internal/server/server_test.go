@@ -204,3 +204,44 @@ func TestTektonApisFallback(t *testing.T) {
 	}
 }
 
+func TestCustomAdminPassword(t *testing.T) {
+	cfg := &config.Config{
+		LogLevel:      "debug",
+		JWTSecret:     "test-jwt-secret-key-12345",
+		SecretKey:     "0123456789abcdef0123456789abcdef",
+		AdminUsername: "platform-root",
+		AdminPassword: "custom-admin-password-999",
+	}
+
+	db, err := repository.InitDB(":memory:", logger.Nop())
+	if err != nil {
+		t.Fatalf("failed to init in-memory db: %v", err)
+	}
+	defer db.Close()
+
+	srv, err := New(cfg, logger.Nop(), db)
+	if err != nil {
+		t.Fatalf("failed to create server: %v", err)
+	}
+
+	// Default admin/admin123 should fail
+	badPayload := []byte(`{"username":"admin","password":"admin123"}`)
+	req, _ := http.NewRequest("POST", "/api/platform/v1/auth/login", bytes.NewBuffer(badPayload))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status 401 for default credentials when custom credentials are set, got %d", w.Code)
+	}
+
+	// Configured custom username and password should succeed
+	goodPayload := []byte(`{"username":"platform-root","password":"custom-admin-password-999"}`)
+	req, _ = http.NewRequest("POST", "/api/platform/v1/auth/login", bytes.NewBuffer(goodPayload))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	srv.Router().ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200 for custom admin credentials, got %d. Body: %s", w.Code, w.Body.String())
+	}
+}
+

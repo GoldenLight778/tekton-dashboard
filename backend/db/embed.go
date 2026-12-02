@@ -2,7 +2,7 @@ package db
 
 import "embed"
 
-// MigrationsFS embeds all SQL migration files for auto-migration
+// InitFS embeds the dialect-specific SQL initialization scripts.
 //
-//go:embed migrations/*
-var MigrationsFS embed.FS
+//go:embed init/*
+var InitFS embed.FS

@@ -5,6 +5,8 @@ app:
   log_level: ${LOG_LEVEL:-info}
   jwt_secret: ${JWT_SECRET:-tekton-dashboard-jwt-secret}
   secret_key: ${SECRET_KEY:-0123456789abcdef0123456789abcdef}
+  admin_username: ${ADMIN_USERNAME:-admin}
+  admin_password: ${ADMIN_PASSWORD:-admin123}
 
 database:
   driver: ${DB_DRIVER:-sqlite}

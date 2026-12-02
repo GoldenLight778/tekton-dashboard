@@ -22,11 +22,13 @@ var (
 
 // AppConfig holds HTTP server and authentication settings
 type AppConfig struct {
-	Env       string `yaml:"env"`
-	Addr      string `yaml:"addr"`
-	LogLevel  string `yaml:"log_level"`
-	JWTSecret string `yaml:"jwt_secret"`
-	SecretKey string `yaml:"secret_key"`
+	Env           string `yaml:"env"`
+	Addr          string `yaml:"addr"`
+	LogLevel      string `yaml:"log_level"`
+	JWTSecret     string `yaml:"jwt_secret"`
+	SecretKey     string `yaml:"secret_key"`
+	AdminUsername string `yaml:"admin_username"`
+	AdminPassword string `yaml:"admin_password"`
 }
 
 // DatabaseConfig holds DB driver, datasource connection string, and connection pool settings
@@ -55,14 +57,16 @@ type Config struct {
 	Kubernetes KubernetesConfig `yaml:"kubernetes"`
 
 	// Flat fields for backward compatibility with existing server code
-	Addr       string
-	DBPath     string
-	Datasource string
-	JWTSecret  string
-	SecretKey  string
-	Kubeconfig string
-	LogLevel   string
-	Env        string
+	Addr          string
+	DBPath        string
+	Datasource    string
+	JWTSecret     string
+	SecretKey     string
+	AdminUsername string
+	AdminPassword string
+	Kubeconfig    string
+	LogLevel      string
+	Env           string
 }
 
 // ActiveEnv returns the determined active environment based on precedence:
@@ -155,11 +159,20 @@ func LoadWithFile(envName, customFilePath string) (*Config, error) {
 	// Environment variable overrides (higher priority than file)
 	applyEnvOverrides(&cfg)
 
+	if cfg.App.AdminUsername == "" {
+		cfg.App.AdminUsername = "admin"
+	}
+	if cfg.App.AdminPassword == "" {
+		cfg.App.AdminPassword = "admin123"
+	}
+
 	// Populate backward-compatible flat fields
 	cfg.Addr = cfg.App.Addr
 	cfg.LogLevel = cfg.App.LogLevel
 	cfg.JWTSecret = cfg.App.JWTSecret
 	cfg.SecretKey = cfg.App.SecretKey
+	cfg.AdminUsername = cfg.App.AdminUsername
+	cfg.AdminPassword = cfg.App.AdminPassword
 	cfg.Datasource = cfg.Database.Datasource
 	cfg.DBPath = cfg.Database.Datasource
 	cfg.Kubeconfig = cfg.Kubernetes.Kubeconfig
@@ -227,6 +240,16 @@ func applyEnvOverrides(cfg *Config) {
 		cfg.App.SecretKey = v
 	} else if v := os.Getenv("PLATFORM_SECRET_KEY"); v != "" {
 		cfg.App.SecretKey = v
+	}
+	if v := os.Getenv("ADMIN_USERNAME"); v != "" {
+		cfg.App.AdminUsername = v
+	} else if v := os.Getenv("PLATFORM_ADMIN_USERNAME"); v != "" {
+		cfg.App.AdminUsername = v
+	}
+	if v := os.Getenv("ADMIN_PASSWORD"); v != "" {
+		cfg.App.AdminPassword = v
+	} else if v := os.Getenv("PLATFORM_ADMIN_PASSWORD"); v != "" {
+		cfg.App.AdminPassword = v
 	}
 	if v := os.Getenv("DB_DRIVER"); v != "" {
 		cfg.Database.Driver = v

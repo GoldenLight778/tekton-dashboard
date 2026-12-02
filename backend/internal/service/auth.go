@@ -34,7 +34,7 @@ func NewAuthService(userRepo repository.UserRepository, jwtSecret string, logger
 }
 
 // EnsureDefaultAdmin checks if any users exist, and creates a default admin if empty
-func (s *AuthService) EnsureDefaultAdmin(ctx context.Context) error {
+func (s *AuthService) EnsureDefaultAdmin(ctx context.Context, defaultUsername, defaultPassword string) error {
 	count, err := s.userRepo.Count(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to check existing users: %w", err)
@@ -44,16 +44,25 @@ func (s *AuthService) EnsureDefaultAdmin(ctx context.Context) error {
 		return nil
 	}
 
-	s.logger.Info("no users found, initializing default admin account (username: admin)")
+	username := "admin"
+	if defaultUsername != "" {
+		username = defaultUsername
+	}
+	password := "admin123"
+	if defaultPassword != "" {
+		password = defaultPassword
+	}
 
-	hash, err := crypto.HashPassword("admin123")
+	s.logger.Info("no users found, initializing default admin account", slog.String("username", username))
+
+	hash, err := crypto.HashPassword(password)
 	if err != nil {
 		return fmt.Errorf("failed to hash default admin password: %w", err)
 	}
 
 	admin := &repository.User{
 		ID:           uuid.New().String(),
-		Username:     "admin",
+		Username:     username,
 		PasswordHash: hash,
 		Role:         "admin",
 		CreatedAt:    time.Now().UTC(),
@@ -64,7 +73,7 @@ func (s *AuthService) EnsureDefaultAdmin(ctx context.Context) error {
 		return fmt.Errorf("failed to create default admin user: %w", err)
 	}
 
-	s.logger.Info("default admin created successfully (username: admin, default password: admin123)")
+	s.logger.Info("default admin created successfully", slog.String("username", username))
 	return nil
 }
 

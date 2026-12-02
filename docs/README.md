@@ -16,7 +16,7 @@
   快速启动本地开发、前后端联调、环境变量与 PowerShell 构建指令速查。
 
 - 🏛️ **[平台开发规范与架构设计 (platform/DEVELOPMENT.md)](./platform/DEVELOPMENT.md)**
-  分层依赖原则（API → Service → Repository）、Goose 数据库版本迁移规范、单容器部署原则及 Definition of Done。
+  分层依赖原则（API → Service → Repository）、数据库初始化 SQL 规范、单容器部署原则及 Definition of Done。
 
 - ⚙️ **[开发环境与构建指南 (dev/README.md)](./dev/README.md)**
   单测运行（Vitest / Go test）、代码风格格式化检查（ESLint / Prettier）、国际化多语言支持（i18n）以及 Storybook 组件库预览。

@@ -36,7 +36,7 @@ tekton-dashboard/
 ├── backend/                    # 后端服务 (Go 1.22+, Gin, SQLite/MySQL/PG)
 │   ├── cmd/dashboard/          # 后端主程序入口 (main.go)
 │   ├── configs/                # 内嵌配置文件 (main.yaml 默认生产配置, dev.yaml 开发配置)
-│   ├── db/migrations/          # Goose SQL 数据库迁移脚本
+│   ├── db/init/                # 数据库初始化 SQL (sqlite3/mysql/postgres/init.sql)
 │   ├── internal/               # 核心业务包 (api, compiler, config, executor, k8s, repository, server, service)
 │   └── pkg/                    # 公共基础包 (logging, proxy, middleware 等)
 ├── conf/                       # 容器运行时配置 (nginx.conf, tekton-dashboard.conf, supervisord.conf)
@@ -98,8 +98,8 @@ kubectl apply -f release.yaml
 ## 🔑 默认登录认证信息
 
 当后端服务首次启动时，系统会自动在数据库中初始化默认超级管理员账号：
-- **管理员账号**：`admin`
-- **默认初始密码**：`admin123`
+- **管理员账号**：`admin`（可通过环境变量 `ADMIN_USERNAME` 或配置文件 `app.admin_username` 自定义）
+- **默认初始密码**：`admin123`（可通过环境变量 `ADMIN_PASSWORD` 或配置文件 `app.admin_password` 自定义）
 - **角色**：`admin`
 
 ---

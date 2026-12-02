@@ -85,6 +85,8 @@ database:
 
 	t.Setenv("TEST_CUSTOM_DS", "./data/expanded.db")
 	t.Setenv("APP_ADDR", ":9999")
+	t.Setenv("ADMIN_USERNAME", "superadmin")
+	t.Setenv("ADMIN_PASSWORD", "MyCustomPass!123")
 
 	cfg, err := LoadWithFile("main", customPath)
 	if err != nil {
@@ -96,5 +98,11 @@ database:
 	}
 	if cfg.App.Addr != ":9999" {
 		t.Errorf("expected overridden App.Addr ':9999', got '%s'", cfg.App.Addr)
+	}
+	if cfg.AdminUsername != "superadmin" {
+		t.Errorf("expected overridden AdminUsername 'superadmin', got '%s'", cfg.AdminUsername)
+	}
+	if cfg.AdminPassword != "MyCustomPass!123" {
+		t.Errorf("expected overridden AdminPassword 'MyCustomPass!123', got '%s'", cfg.AdminPassword)
 	}
 }

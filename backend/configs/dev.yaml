@@ -5,6 +5,8 @@ app:
   log_level: debug
   jwt_secret: dev-jwt
   secret_key: g8GPhlESz26AV/Qs++NOUc3ye2f9LMohkfl1lVAhUwM=
+  admin_username: ${ADMIN_USERNAME:-admin}
+  admin_password: ${ADMIN_PASSWORD:-admin123}
 
 database:
   driver: sqlite

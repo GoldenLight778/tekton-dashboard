@@ -84,6 +84,8 @@ go run -tags dev ./cmd/dashboard
 - `DB_DATASOURCE`：数据库连接串或 SQLite 文件路径，默认 `/data/tekton-dashboard.db`（`dev.yaml` 为 `./data/platform-dev.db`）。
 - `JWT_SECRET`：JWT 签名密钥（生产环境务必覆盖）。
 - `SECRET_KEY`：用于凭据对称加密的 32 字节 AES-GCM 密钥（生产环境务必覆盖）。
+- `ADMIN_USERNAME`：首次启动初始化管理员账号的用户名，默认 `admin`。
+- `ADMIN_PASSWORD`：首次启动初始化管理员账号的默认密码，默认 `admin123`。
 - `INSTALLED_NAMESPACE`：Tekton Dashboard 所在命名空间，默认 `tekton-pipelines`。
 
 > Kubernetes 客户端固定优先尝试 `in-cluster` 模式；若在集群外本地运行，会自动回退至本地 `kubeconfig`（或测试 Mock 兜底），无需额外配置 `kubernetes:` YAML 段。

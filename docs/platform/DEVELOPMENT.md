@@ -11,7 +11,7 @@
 | **后端框架** | **Gin (Go 1.22+, 验证 1.27.x)** | 高性能 REST API、中间件流水线、SSE 实时日志流推送 |
 | **数据库** | **SQLite / MySQL / PostgreSQL** | 默认采用纯 Go SQLite (`modernc.org/sqlite`，无须 CGO)；支持切换外部 MySQL/Postgres |
 | **数据访问** | **`database/sql` + Repository 模式** | 数据仓储接口隔离，业务 Service 零数据库方言感知，便于单测 Fake 注入 |
-| **数据库迁移** | **Goose SQL 迁移** | 迁移脚本位于 `backend/db/migrations/`，系统启动时自动检测版本并平滑升级 |
+| **数据库初始化** | **原生 SQL (`init.sql`)** | 初始化脚本位于 `backend/db/init/{sqlite3,mysql,postgres}/init.sql`，支持手动导入及启动自动幂等执行 |
 | **认证与加密** | **JWT (golang-jwt/jwt/v5) + bcrypt + AES-256-GCM** | 内置管理员与多角色 RBAC；凭据敏感信息高强度加密存储并脱敏展示 |
 | **Kubernetes 适配** | **client-go + Dynamic Client** | 优先使用 `in-cluster` 模式连接集群，集群外本地运行自动回退 `kubeconfig` |
 | **结构化日志** | **Go 标准库 `slog` + `klog` 接管** | 控制台与按天归档文件 (`logs/server_YYYY-M-D.log`) 统一输出结构化 JSON 日志（3 位毫秒时间戳） |
@@ -30,7 +30,7 @@ tekton-dashboard/
 │   │   ├── main.yaml               # 默认生产/容器配置 (引用环境变量)
 │   │   └── dev.yaml                # 开发环境配置 (-tags dev)
 │   ├── db/
-│   │   └── migrations/             # Goose SQL 数据库版本迁移脚本
+│   │   └── init/                   # sqlite3 / mysql / postgres 原生初始化 SQL (init.sql)
 │   ├── internal/                   # 后端内部包
 │   │   ├── api/                    # HTTP Handler 接口层：请求参数校验、标准化响应
 │   │   ├── compiler/               # 流水线 DSL 编译器：DSL → Tekton CRD 转换
@@ -119,17 +119,13 @@ cd backend && CGO_ENABLED=0 go build -ldflags "-s -w" -o bin/dashboard ./cmd/das
 
 ---
 
-## 6. 数据库设计与迁移管理
+## 6. 数据库设计与初始化管理
 
-1. **自动迁移机制**：
-   后端服务启动时会自动检查数据库版本（基于 Goose 规范），并在初始化连接池后执行安全平滑升级，无需手动执行 DDL。
+1. **幂等初始化机制**：
+   `backend/db/init/{sqlite3,mysql,postgres}/init.sql` 采用全量幂等写法（`CREATE TABLE IF NOT EXISTS`、内联索引及幂等 `INSERT`），既可以直接使用 `sqlite3` / `mysql` / `psql` 手动导入，也会在后端服务启动时自动执行。
 2. **连接池与锁控制**：
    - SQLite 默认开启 WAL 日志模式（`PRAGMA journal_mode=WAL;`）并设置 `busy_timeout=5000`，有效避免并发写争用。
    - 生产环境建议根据 QPS 配置连接池大小（`max_open_conns` 与 `max_idle_conns`）。
-3. **新增数据表或字段规范**：
-   - 迁移脚本放置于 `backend/db/migrations/`。
-   - 命名遵循序号规范：`000X_description.sql`，必须同时包含 `-- +goose Up` 与 `-- +goose Down`。
-   - 遵循“只增不改”原则，历史已合入的迁移脚本严禁修改。
 
 ---
 
