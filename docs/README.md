@@ -13,7 +13,7 @@
   手把手指导如何在 Windows / Linux / macOS 环境下使用原生 `npm` 打包前端，使用原生 `go` 编译无 CGO 依赖的静态二进制文件及前后端联合打包流程。
 
 - 💻 **[开发者快速入门指南 (../DEVELOPMENT.md)](../DEVELOPMENT.md)**
-  快速启动本地开发、前后端联调、环境变量与 PowerShell 构建指令速查。
+  快速启动本地开发、前后端联调与环境变量配置速查。
 
 - 🏛️ **[平台开发规范与架构设计 (platform/DEVELOPMENT.md)](./platform/DEVELOPMENT.md)**
   分层依赖原则（API → Service → Repository）、数据库初始化 SQL 规范、单容器部署原则及 Definition of Done。
@@ -58,6 +58,5 @@ tekton-dashboard/
 │   └── walkthrough/        # 专题实战教程
 ├── Dockerfile              # 多阶段容器构建文件
 ├── release.yaml            # Kubernetes 生产部署清单
-├── build.ps1               # Windows PowerShell 编译脚本
 └── README.md               # 仓库主说明文件
 ```

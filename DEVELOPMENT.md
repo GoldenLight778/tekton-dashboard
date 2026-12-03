@@ -21,7 +21,6 @@ tekton-dashboard/
 ├── conf/                       # Nginx 与 Supervisord 容器运行配置
 ├── Dockerfile                  # 多阶段镜像构建文件
 ├── release.yaml                # Kubernetes 部署清单
-├── build.ps1                   # Windows PowerShell 构建脚本
 └── docs/                       # 完整设计文档与 API 规范
 ```
 
@@ -35,7 +34,6 @@ tekton-dashboard/
 
 ### 2.2 启动本地开发
 
-#### 方式一：原生 `npm` 与 `go` 命令（推荐）
 详见专项文档：👉 **[原生编译与运行指南 (docs/dev/native-build.md)](./docs/dev/native-build.md)**
 
 ```bash
@@ -49,16 +47,6 @@ npm run dev:mock   # 纯前端 Mock 模式
 # 后端：
 cd backend
 go run -tags dev ./cmd/dashboard
-```
-
-#### 方式二：Windows PowerShell `build.ps1`
-
-```powershell
-# 编译前端并编译 Windows 版后端
-.\build.ps1 -Frontend -Target windows
-
-# 运行后端
-.\backend\bin\dashboard.exe
 ```
 
 ---

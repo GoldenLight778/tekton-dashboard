@@ -54,7 +54,6 @@ tekton-dashboard/
 ├── docs/                           # 官方文档库
 ├── Dockerfile                      # 多阶段容器镜像构建文件
 ├── release.yaml                    # Kubernetes 部署清单
-├── build.ps1                       # Windows 专属构建脚本
 └── DEVELOPMENT.md                  # 根目录快速上手指南
 ```
 
@@ -94,7 +93,6 @@ cd frontend && npm run dev
 
 ## 5. 编译命令总览
 
-### 5.1 使用原生 `npm` 与 `go` 命令
 完整细节请参阅：👉 **[docs/dev/native-build.md](../dev/native-build.md)**。
 
 ```bash
@@ -103,18 +101,6 @@ cd frontend && npm ci && npm run build
 
 # 后端构建（默认使用 configs/main.yaml）
 cd backend && CGO_ENABLED=0 go build -ldflags "-s -w" -o bin/dashboard ./cmd/dashboard
-```
-
-### 5.2 使用 Windows PowerShell `build.ps1`
-```powershell
-# 编译全套（前端 + 后端 Windows 版）
-.\build.ps1 -Frontend -Target windows
-
-# 交叉编译 Linux 版后端
-.\build.ps1 -Target linux
-
-# 运行测试并编译全平台产物
-.\build.ps1 -Test -Target all
 ```
 
 ---

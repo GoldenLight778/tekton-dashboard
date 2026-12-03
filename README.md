@@ -44,7 +44,6 @@ tekton-dashboard/
 ├── docs/                       # 项目技术与部署文档
 ├── Dockerfile                  # 多阶段容器镜像构建文件 (Node + Go + Alpine Nginx + Supervisord)
 ├── release.yaml                # Kubernetes 完整部署清单 (Deployment, Service, RBAC, ConfigMap)
-├── build.ps1                   # Windows PowerShell 编译脚本
 ├── DEVELOPMENT.md              # 本地开发流程说明
 └── LICENSE                     # 开源许可协议 (Apache 2.0)
 ```
@@ -73,17 +72,7 @@ cd backend
 go run -tags dev ./cmd/dashboard
 ```
 
-### 方式二：使用 Windows PowerShell `build.ps1`
-
-```powershell
-# 编译前端静态资源并生成 Windows 版后端二进制
-.\build.ps1 -Frontend -Target windows
-
-# 运行服务
-.\backend\bin\dashboard.exe
-```
-
-### 方式三：容器构建与 Kubernetes 部署
+### 方式二：容器构建与 Kubernetes 部署
 
 ```bash
 # 构建容器镜像
