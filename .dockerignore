@@ -5,3 +5,4 @@ backend/bin
 backend/data
 backend/logs
 *.log
+test

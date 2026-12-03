@@ -87,6 +87,7 @@ pnpm-debug.log*
 Thumbs.db
 /tmp
 /main
+test
 
 # ==========================================
 # E2E Testing Outputs
